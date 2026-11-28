@@ -67,6 +67,7 @@ safe_apt_update() {
 }
 
 USERS_REMOTE_URL="https://raw.githubusercontent.com/dalifajr/rqsbababyl/refs/heads/main/init.txt"
+REPO="https://raw.githubusercontent.com/dalifajr/panelxray/main/"
 INSTALL_LOGIN_USER=""
 INSTALL_LOGIN_EXP=""
 
@@ -212,21 +213,41 @@ ui_add_log() {
     local tag="$1" msg="$2" ts
     ts="$(date '+%H:%M:%S')"
     UI_LOGS+=("${ts}|${tag}|${msg}")
-    if (( ${#UI_LOGS[@]} > 80 )); then
-        UI_LOGS=("${UI_LOGS[@]: -80}")
+    if (( ${#UI_LOGS[@]} > 250 )); then
+        UI_LOGS=("${UI_LOGS[@]: -250}")
     fi
+}
+
+ui_clean_stream() {
+    tr '\r' '\n' \
+        | sed -E $'s/\x1B\\[[0-9;?]*[ -/]*[@-~]//g; s/\x1B\\][^\x07\x1B]*(\x07|\x1B\\\\)//g; s/\x1B[()][A-Za-z0-9]//g; s/\x1B[=>]//g' \
+        | sed -E 's/[[:cntrl:]]//g; s/^[[:space:]]+//; s/[[:space:]]+$//; s/[[:space:]]{2,}/ /g' \
+        | grep -v '^$' \
+        | grep -vE '^(=+|-+|#+|\.+|\(B|\(0)$' || true
 }
 
 ui_extract_last_line() {
     local logfile="$1"
     [[ -s "$logfile" ]] || return 0
-    tail -n 12 "$logfile" 2>/dev/null \
-        | tr '\r' '\n' \
-        | sed -E $'s/\x1B\\[[0-9;?]*[ -/]*[@-~]//g' \
-        | sed -E 's/[[:cntrl:]]//g; s/^[[:space:]]+//; s/[[:space:]]+$//' \
-        | grep -v '^$' \
-        | grep -vE '^=+$|^-+$|^#+$' \
-        | tail -n 1
+    tail -n 16 "$logfile" 2>/dev/null | ui_clean_stream | tail -n 1
+}
+
+ui_ingest_step_log() {
+    local logfile="$1" from_line="$2" to_line="$3" raw_line tag msg
+    (( to_line <= from_line )) && return 0
+    while IFS= read -r raw_line; do
+        [[ -z "$raw_line" ]] && continue
+        case "$raw_line" in
+            "✔ "*)  tag="ok";   msg="${raw_line#✔ }" ;;
+            "✖ "*)  tag="err";  msg="${raw_line#✖ }" ;;
+            "▲ "*)  tag="warn"; msg="${raw_line#▲ }" ;;
+            "● "*)  tag="info"; msg="${raw_line#● }" ;;
+            *"WARNING"*|*"WARN:"*|*"Warning:"*) tag="warn"; msg="$raw_line" ;;
+            *"ERROR"*|*"Error:"*|*"FAILED"*|*"E: "*) tag="err"; msg="$raw_line" ;;
+            *)      tag="sub";  msg="$raw_line" ;;
+        esac
+        ui_add_log "$tag" "$msg"
+    done < <(sed -n "$((from_line + 1)),${to_line}p" "$logfile" 2>/dev/null | ui_clean_stream)
 }
 
 ui_refresh_meta() {
@@ -369,23 +390,13 @@ ui_render_dashboard() {
     out+="    ${UI_GRAY}Tahap  :${UI_R} ${UI_CYAN}${st_txt}${UI_R} [${bar}] ${pct_str} ${spin_ch}"$'\033[K\n'
     out+="${sep_line}"$'\033[K\n'
 
-    # Adaptive Activity Log Window
-    local max_logs=6
-    if (( UI_ROWS > 24 )); then
-        max_logs=$((UI_ROWS - 14))
-        (( max_logs > 14 )) && max_logs=14
-        (( max_logs < 6 )) && max_logs=6
-    elif (( UI_ROWS < 20 )); then
-        max_logs=$((UI_ROWS - 13))
-        (( max_logs < 3 )) && max_logs=3
-    fi
+    # Adaptive Full-Height Live Log Window (fills 100% of available terminal rows)
+    local hdr_rows=8
+    (( w < 76 )) && hdr_rows=10
+    local max_logs=$((UI_ROWS - hdr_rows - 3))
+    (( max_logs < 5 )) && max_logs=5
 
-    local display_entries=("${UI_LOGS[@]}")
-    if [[ -n "$UI_LIVE_SUB" ]]; then
-        display_entries+=("$(date '+%H:%M:%S')|sub|${UI_LIVE_SUB}")
-    fi
-
-    local total_logs="${#display_entries[@]}"
+    local total_logs="${#UI_LOGS[@]}"
     local start_idx=0
     if (( total_logs > max_logs )); then
         start_idx=$((total_logs - max_logs))
@@ -397,7 +408,7 @@ ui_render_dashboard() {
     for (( i = 0; i < max_logs; i++ )); do
         idx=$((start_idx + i))
         if (( idx < total_logs )); then
-            entry="${display_entries[$idx]}"
+            entry="${UI_LOGS[$idx]}"
             ts="${entry%%|*}"
             entry="${entry#*|}"
             tag="${entry%%|*}"
@@ -589,6 +600,60 @@ if [ "$(systemd-detect-virt 2>/dev/null || true)" == "openvz" ]; then
     exit 1
 fi
 
+# Set zona waktu lebih awal agar seluruh timestamp log konsisten WIB sejak awal
+timedatectl set-timezone Asia/Jakarta >/dev/null 2>&1 || ln -fs /usr/share/zoneinfo/Asia/Jakarta /etc/localtime 2>/dev/null || true
+
+# Fungsi input domain (dipanggil sebelum instalasi otomatis dimulai)
+function pasang_domain() {
+    clear
+    ui_banner "Konfigurasi Domain Server — Form Pra-Instalasi"
+    ui_section "Pilih Mode Domain" "(SSL · Xray · Nginx · HAProxy · OpenVPN)"
+    printf '\n'
+    printf '  %s 1 %s %sDomain Sendiri%s              %s(Subdomain milik Anda yang sudah dipointing ke IP VPS)%s\n' "$UI_ACC" "$UI_R" "$UI_WHITE" "$UI_R" "$UI_FAINT" "$UI_R"
+    printf '  %s 2 %s %sDomain Random Cloudflare%s    %s(Konfigurasi otomatis via Cloudflare API — BETA)%s\n' "$UI_ACC" "$UI_R" "$UI_WHITE" "$UI_R" "$UI_FAINT" "$UI_R"
+    printf '  %s ⏎ %s %sAuto Domain (sslip.io)%s      %s(Instan menggunakan IP VPS tanpa setup DNS manual)%s\n' "$UI_MUTED" "$UI_R" "$UI_WHITE" "$UI_R" "$UI_FAINT" "$UI_R"
+    printf '\n'
+    printf '  %s❯%s Pilih mode [1/2/Enter]: ' "$UI_ACC" "$UI_R"
+    read -r host
+    printf '\n'
+    if [[ "$host" == "1" ]]; then
+        printf '  %s❯%s Masukkan Subdomain: ' "$UI_ACC" "$UI_R"
+        read -r host1
+        host1="$(printf '%s' "$host1" | tr -d '\r\n ')"
+        if [[ -z "$host1" ]]; then
+            fallback_ip="$(curl -fsS --max-time 8 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
+            host1="${fallback_ip}.sslip.io"
+        fi
+        mkdir -p /var/lib/kyt /etc/xray
+        echo "IP=" >> /var/lib/kyt/ipvps.conf
+        echo "$host1" > /etc/xray/domain
+        echo "$host1" > /root/domain
+        ui_status ok "Domain disimpan: ${UI_WHITE}${host1}${UI_R}"
+        sleep 0.6
+    elif [[ "$host" == "2" ]]; then
+        ui_status wait "Memuat utilitas Cloudflare DNS..."
+        wget -q "${REPO}limit/cf-arm.sh" -O /root/cf.sh && sed -i 's/\r$//' /root/cf.sh && chmod +x /root/cf.sh && /root/cf.sh
+        rm -f /root/cf.sh
+    else
+        fallback_ip="$(curl -fsS --max-time 8 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
+        auto_domain="${fallback_ip:-localhost}"
+        if [[ "$auto_domain" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            auto_domain="${auto_domain}.sslip.io"
+        fi
+        mkdir -p /var/lib/kyt /etc/xray
+        echo "IP=" >> /var/lib/kyt/ipvps.conf
+        echo "$auto_domain" > /etc/xray/domain
+        echo "$auto_domain" > /root/domain
+        ui_status ok "Auto Domain digunakan: ${UI_WHITE}${auto_domain}${UI_R}"
+        sleep 0.6
+    fi
+    if [[ ! -s /etc/xray/domain && -s /root/domain ]]; then
+        cp -f /root/domain /etc/xray/domain
+    elif [[ -s /etc/xray/domain && ! -s /root/domain ]]; then
+        cp -f /etc/xray/domain /root/domain
+    fi
+}
+
 enforce_subscription_login
 
 sanitize_apt_sources >>"$INSTALL_LOG_FILE" 2>&1 || true
@@ -596,8 +661,8 @@ if ! ui_run_bg_with_spinner "Memperbarui indeks paket APT..." safe_apt_update; t
     ui_status err "Repositori APT bermasalah. Periksa /var/log/kyt-apt-sanitize.log"
     exit 1
 fi
-ui_run_bg_with_spinner "Mengupgrade sistem & memasang utilitas dasar (curl, gawk)..." bash -c '
-    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y curl gawk
+ui_run_bg_with_spinner "Mengupgrade sistem & memasang utilitas dasar (curl, wget, gawk)..." bash -c '
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y curl wget gawk
 ' || true
 ui_status ok "Repositori & paket prasyarat siap"
 Green="\e[92;1m"
@@ -676,14 +741,25 @@ done < /proc/meminfo
 Ram_Usage="$((mem_used / 1024))"
 Ram_Total="$((mem_total / 1024))"
 
-# Welcome & Preflight Overview Screen (cli.py style)
+# ── Form Input Pra-Instalasi (Domain & Password Default didahulukan sebelum proses otomatis) ──
+pasang_domain
+PRE_DOMAIN="$(tr -d '\r\n ' < /etc/xray/domain 2>/dev/null || echo "—")"
+if declare -F password_default >/dev/null 2>&1; then
+    clear
+    ui_banner "Konfigurasi Password Default — Form Pra-Instalasi"
+    ui_section "Atur Password Default" "(Pra-Instalasi)"
+    password_default
+fi
+
+# Welcome & Preflight Overview Screen (semua input sudah lengkap, siap jalan otomatis 100%)
 clear
 ui_banner "Autonomous VPN Server Deployment Pipeline — Stable Edition"
-ui_section "Informasi Server" "(Pratinjau Instalasi)"
+ui_section "Informasi Server & Konfigurasi" "(Siap Instalasi Otomatis)"
 printf '    %sUser   :%s %s%s%s  %sOS     :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "$(ui_pad_right "$(ui_clip "@${username}" 22)" 22)" "$UI_R" "$UI_GRAY" "$UI_R" "$UI_CYAN" "$OS_Name" "$UI_R"
 printf '    %sExpiry :%s %s%s%s  %sArch   :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "$(ui_pad_right "$(ui_clip "${exp}" 22)" 22)" "$UI_R" "$UI_GRAY" "$UI_R" "$UI_WHITE" "$SYS_ARCH" "$UI_R"
 printf '    %sIP VPS :%s %s%s%s  %sKernel :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "$(ui_pad_right "$(ui_clip "${IP:-Not Detected}" 22)" 22)" "$UI_R" "$UI_GRAY" "$UI_R" "$UI_WHITE" "$Kernel" "$UI_R"
-printf '    %sRAM    :%s %s%s%s  %sLog    :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "$(ui_pad_right "$(ui_clip "${Ram_Usage} / ${Ram_Total} MB" 22)" 22)" "$UI_R" "$UI_GRAY" "$UI_R" "$UI_MUTED" "$INSTALL_LOG_FILE" "$UI_R"
+printf '    %sDomain :%s %s%s%s  %sRAM    :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_CYAN" "$(ui_pad_right "$(ui_clip "${PRE_DOMAIN}" 22)" 22)" "$UI_R" "$UI_GRAY" "$UI_R" "$UI_WHITE" "${Ram_Usage} / ${Ram_Total} MB" "$UI_R"
+printf '    %sLog    :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_MUTED" "$INSTALL_LOG_FILE" "$UI_R"
 ui_rule 48 88
 printf '\n'
 
@@ -706,12 +782,11 @@ if [[ -z "$ipsaya" ]]; then
 else
     ui_status ok "IP publik terdeteksi (${UI_WHITE}${IP}${UI_R})"
 fi
+ui_status ok "Domain dikonfigurasi (${UI_CYAN}${PRE_DOMAIN}${UI_R})"
 
 printf '\n'
-printf '  %s❯%s Tekan %s[Enter]%s untuk memulai instalasi... ' "$UI_ACC" "$UI_R" "$UI_GREEN" "$UI_R"
+printf '  %s❯%s Tekan %s[Enter]%s untuk memulai instalasi otomatis (tanpa input lanjutan)... ' "$UI_ACC" "$UI_R" "$UI_GREEN" "$UI_R"
 read -r _
-# REPO    
-    REPO="https://raw.githubusercontent.com/dalifajr/panelxray/main/"
 
 ####
 start=$(date +%s)
@@ -720,52 +795,23 @@ secs_to_human() {
     printf '%02dj %02dm %02ds' "$((secs / 3600))" "$(((secs / 60) % 60))" "$((secs % 60))"
 }
 
-INSTALL_TOTAL_STEPS=25
+INSTALL_TOTAL_STEPS=24
 INSTALL_CURRENT_STEP=0
-
-run_install_step_interactive() {
-    local label="$1" fn="$2" step_start step_dur rc=0
-    INSTALL_CURRENT_STEP=$((INSTALL_CURRENT_STEP + 1))
-    UI_CURRENT_LABEL="$label"
-    UI_LIVE_SUB=""
-    ui_add_log info "Menjalankan ${label} (interaktif)..."
-
-    [[ -t 1 ]] && printf '%s' "$UI_SHOW"
-    step_start="$(date +%s)"
-    "$fn" || rc=$?
-    step_dur=$(($(date +%s) - step_start))
-
-    if (( rc == 0 )); then
-        if [[ "$fn" == "pasang_domain" && -s /etc/xray/domain ]]; then
-            local dom_now
-            dom_now="$(tr -d '\r\n ' < /etc/xray/domain 2>/dev/null || true)"
-            ui_add_log ok "${label} selesai (${dom_now}, ${step_dur}s)"
-        else
-            ui_add_log ok "${label} selesai (${step_dur}s)"
-        fi
-    else
-        ui_add_log warn "${label} selesai dengan catatan (exit ${rc}, ${step_dur}s)"
-    fi
-    UI_RENDERED_ONCE=0
-    ui_render_dashboard 0 "[AUTO-INSTALL]"
-}
 
 run_install_step() {
     local label="$1" fn="$2" critical="${3:-0}"
-    local tmp_log pid step_start step_dur rc=0 spin=0 sub=""
+    local tmp_log pid step_start step_dur rc=0 spin=0 last_line=0 cur_lines=0
 
     INSTALL_CURRENT_STEP=$((INSTALL_CURRENT_STEP + 1))
     UI_CURRENT_LABEL="$label"
-    UI_LIVE_SUB=""
     ui_add_log info "Menjalankan ${label}..."
 
     if [[ ! -t 1 ]]; then
         printf '  ▸  [%02d/%02d] %s ...\n' "$INSTALL_CURRENT_STEP" "$INSTALL_TOTAL_STEPS" "$label"
         step_start="$(date +%s)"
-        {
-            printf '\n===== [%s] STEP %02d/%02d: %s =====\n' "$(date '+%F %T')" "$INSTALL_CURRENT_STEP" "$INSTALL_TOTAL_STEPS" "$label"
-            "$fn"
-        } >>"$INSTALL_LOG_FILE" 2>&1 || rc=$?
+        printf '\n===== [%s] STEP %02d/%02d: %s =====\n' "$(date '+%F %T')" "$INSTALL_CURRENT_STEP" "$INSTALL_TOTAL_STEPS" "$label" >>"$INSTALL_LOG_FILE"
+        "$fn" 2>&1 | tee -a "$INSTALL_LOG_FILE"
+        rc="${PIPESTATUS[0]}"
         step_dur=$(($(date +%s) - step_start))
         if (( rc == 0 )); then
             printf '  ✔  [%02d/%02d] %s selesai (%ss)\n' "$INSTALL_CURRENT_STEP" "$INSTALL_TOTAL_STEPS" "$label" "$step_dur"
@@ -784,16 +830,22 @@ run_install_step() {
 
     ui_render_dashboard "$spin" "[AUTO-INSTALL]"
     while kill -0 "$pid" 2>/dev/null; do
-        sub="$(ui_extract_last_line "$tmp_log")"
-        [[ -n "$sub" ]] && UI_LIVE_SUB="$sub"
+        cur_lines="$(wc -l < "$tmp_log" 2>/dev/null || echo 0)"
+        if (( cur_lines > last_line )); then
+            ui_ingest_step_log "$tmp_log" "$last_line" "$cur_lines"
+            last_line="$cur_lines"
+        fi
         ui_render_dashboard "$spin" "[AUTO-INSTALL]"
         spin=$((spin + 1))
-        sleep 0.4
+        sleep 0.25
     done
     wait "$pid" || rc=$?
     UI_ACTIVE_STEP_PID=""
+    cur_lines="$(wc -l < "$tmp_log" 2>/dev/null || echo 0)"
+    if (( cur_lines > last_line )); then
+        ui_ingest_step_log "$tmp_log" "$last_line" "$cur_lines"
+    fi
     step_dur=$(($(date +%s) - step_start))
-    UI_LIVE_SUB=""
 
     {
         printf '\n===== [%s] STEP %02d/%02d: %s (exit=%s, %ss) =====\n' \
@@ -810,7 +862,7 @@ run_install_step() {
         if (( critical == 1 )); then
             printf '%s\n' "$UI_SHOW"
             ui_section "Detail Error: ${label}" "(exit ${rc})"
-            tail -n 15 "$tmp_log" 2>/dev/null | sed 's/^/    /'
+            tail -n 20 "$tmp_log" 2>/dev/null | ui_clean_stream | sed 's/^/    /'
             printf '\n'
             ui_status err "Instalasi berhenti pada tahap '${label}'. Cek log lengkap: ${INSTALL_LOG_FILE}"
             rm -f "$tmp_log"
@@ -978,57 +1030,6 @@ function preflight_check(){
     fi
 
     print_success "Preflight Dependency Check"
-}
-clear
-# Fungsi input domain
-function pasang_domain() {
-    clear
-    ui_banner "Konfigurasi Domain Server — Tahap ${INSTALL_CURRENT_STEP}/${INSTALL_TOTAL_STEPS}"
-    ui_section "Pilih Mode Domain" "(SSL · Xray · Nginx · HAProxy · OpenVPN)"
-    printf '\n'
-    printf '  %s 1 %s %sDomain Sendiri%s              %s(Subdomain milik Anda yang sudah dipointing ke IP VPS)%s\n' "$UI_ACC" "$UI_R" "$UI_WHITE" "$UI_R" "$UI_FAINT" "$UI_R"
-    printf '  %s 2 %s %sDomain Random Cloudflare%s    %s(Konfigurasi otomatis via Cloudflare API — BETA)%s\n' "$UI_ACC" "$UI_R" "$UI_WHITE" "$UI_R" "$UI_FAINT" "$UI_R"
-    printf '  %s ⏎ %s %sAuto Domain (sslip.io)%s      %s(Instan menggunakan IP VPS tanpa setup DNS manual)%s\n' "$UI_MUTED" "$UI_R" "$UI_WHITE" "$UI_R" "$UI_FAINT" "$UI_R"
-    printf '\n'
-    printf '  %s❯%s Pilih mode [1/2/Enter]: ' "$UI_ACC" "$UI_R"
-    read -r host
-    printf '\n'
-    if [[ "$host" == "1" ]]; then
-        printf '  %s❯%s Masukkan Subdomain: ' "$UI_ACC" "$UI_R"
-        read -r host1
-        host1="$(printf '%s' "$host1" | tr -d '\r\n ')"
-        if [[ -z "$host1" ]]; then
-            fallback_ip="$(curl -fsS --max-time 8 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
-            host1="${fallback_ip}.sslip.io"
-        fi
-        mkdir -p /var/lib/kyt /etc/xray
-        echo "IP=" >> /var/lib/kyt/ipvps.conf
-        echo "$host1" > /etc/xray/domain
-        echo "$host1" > /root/domain
-        ui_status ok "Domain disimpan: ${UI_WHITE}${host1}${UI_R}"
-        sleep 0.6
-    elif [[ "$host" == "2" ]]; then
-        ui_status wait "Memuat utilitas Cloudflare DNS..."
-        wget -q "${REPO}limit/cf-arm.sh" -O /root/cf.sh && sed -i 's/\r$//' /root/cf.sh && chmod +x /root/cf.sh && /root/cf.sh
-        rm -f /root/cf.sh
-    else
-        fallback_ip="$(curl -fsS --max-time 8 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
-        auto_domain="${fallback_ip:-localhost}"
-        if [[ "$auto_domain" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            auto_domain="${auto_domain}.sslip.io"
-        fi
-        mkdir -p /var/lib/kyt /etc/xray
-        echo "IP=" >> /var/lib/kyt/ipvps.conf
-        echo "$auto_domain" > /etc/xray/domain
-        echo "$auto_domain" > /root/domain
-        ui_status ok "Auto Domain digunakan: ${UI_WHITE}${auto_domain}${UI_R}"
-        sleep 0.6
-    fi
-    if [[ ! -s /etc/xray/domain && -s /root/domain ]]; then
-        cp -f /root/domain /etc/xray/domain
-    elif [[ -s /etc/xray/domain && ! -s /root/domain ]]; then
-        cp -f /etc/xray/domain /root/domain
-    fi
 }
 
 # // GANTI PASSWORD DEFAULT
@@ -2307,23 +2308,15 @@ fi
 print_success "Verifikasi Xray"
 }
 
-# Fingsi Install Script
+# Fingsi Install Script (100% otomatis — semua form input sudah diselesaikan sebelum mulai)
 function instal(){
-    if declare -F password_default >/dev/null 2>&1; then
-        INSTALL_TOTAL_STEPS=26
-    else
-        INSTALL_TOTAL_STEPS=25
-    fi
+    INSTALL_TOTAL_STEPS=24
     UI_RENDERED_ONCE=0
     run_install_step "Preflight Check" preflight_check 1
     run_install_step "Setup Dasar Sistem" first_setup 1
     run_install_step "Install Nginx" nginx_install
     run_install_step "Install Paket Dasar" base_package
     run_install_step "Siapkan Folder Xray" make_folder_xray
-    run_install_step_interactive "Konfigurasi Domain" pasang_domain
-    if declare -F password_default >/dev/null 2>&1; then
-        run_install_step_interactive "Atur Password Default" password_default
-    fi
     run_install_step "Pasang Sertifikat SSL" pasang_ssl
     run_install_step "Install Xray Core" install_xray
     run_install_step "Setup SSH" ssh
