@@ -70,6 +70,407 @@ USERS_REMOTE_URL="https://raw.githubusercontent.com/dalifajr/rqsbababyl/refs/hea
 INSTALL_LOGIN_USER=""
 INSTALL_LOGIN_EXP=""
 
+# ──────────────────────────────────────────────────────────────────────────
+#  MODERN MINIMALIST TERMINAL UI ENGINE (Inspired by cli.py DosUI / S)
+# ──────────────────────────────────────────────────────────────────────────
+INSTALL_APP_VERSION="2.0"
+INSTALL_LOG_FILE="/var/log/panelxray-install.log"
+UI_R=$'\033[0m'
+UI_B=$'\033[1m'
+UI_D=$'\033[2m'
+UI_WHITE=$'\033[97;1m'
+UI_CYAN=$'\033[96;1m'
+UI_GREEN=$'\033[92;1m'
+UI_YELLOW=$'\033[93;1m'
+UI_RED=$'\033[91;1m'
+UI_GRAY=$'\033[90m'
+UI_ACC=$'\033[38;5;75m'
+UI_ACC2=$'\033[38;5;117m'
+UI_OK=$'\033[38;5;114m'
+UI_WARN=$'\033[38;5;221m'
+UI_ERR=$'\033[38;5;203m'
+UI_MUTED=$'\033[38;5;243m'
+UI_FAINT=$'\033[38;5;238m'
+UI_EL=$'\033[2K'
+UI_HIDE=$'\033[?25l'
+UI_SHOW=$'\033[?25h'
+UI_SPIN_FRAMES=("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")
+
+UI_LOGS=()
+UI_RENDERED_ONCE=0
+UI_LAST_SIZE=""
+UI_ACTIVE_STEP_PID=""
+UI_DASH_ACTIVE=0
+UI_CURRENT_LABEL="Persiapan Sistem"
+UI_LIVE_SUB=""
+UI_META_USER="—"
+UI_META_EXP="—"
+UI_META_IP="—"
+UI_META_OS="—"
+UI_META_ARCH="—"
+UI_META_RAM="—"
+UI_META_DOMAIN="—"
+
+ui_cleanup() {
+    if [[ -n "${UI_ACTIVE_STEP_PID:-}" ]] && kill -0 "$UI_ACTIVE_STEP_PID" 2>/dev/null; then
+        kill "$UI_ACTIVE_STEP_PID" 2>/dev/null || true
+    fi
+    [[ -t 1 ]] && printf '%s%s' "$UI_SHOW" "$UI_R"
+}
+trap ui_cleanup EXIT
+trap 'ui_cleanup; printf "\n  %s▲  Instalasi dihentikan oleh pengguna.%s\n  %sLog lengkap: %s%s\n\n" "$UI_WARN" "$UI_R" "$UI_MUTED" "$INSTALL_LOG_FILE" "$UI_R"; exit 130' INT TERM
+
+ui_get_term_size() {
+    local cols=80 rows=24
+    if command -v tput >/dev/null 2>&1 && [[ -t 1 ]]; then
+        cols="$(tput cols 2>/dev/null || echo 80)"
+        rows="$(tput lines 2>/dev/null || echo 24)"
+    elif [[ -n "${COLUMNS:-}" ]]; then
+        cols="$COLUMNS"
+        rows="${LINES:-24}"
+    fi
+    [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
+    [[ "$rows" =~ ^[0-9]+$ ]] || rows=24
+    (( cols < 52 )) && cols=52
+    (( rows < 18 )) && rows=18
+    UI_COLS="$cols"
+    UI_ROWS="$rows"
+}
+
+ui_repeat() {
+    local ch="$1" n="$2" out=""
+    (( n <= 0 )) && return 0
+    printf -v out '%*s' "$n" ''
+    printf '%s' "${out// /$ch}"
+}
+
+ui_clip() {
+    local s="${1:-—}" max="${2:-20}"
+    [[ -z "$s" ]] && s="—"
+    if (( max <= 1 )); then
+        printf '%s' "${s:0:max}"
+    elif (( ${#s} > max )); then
+        printf '%s…' "${s:0:$((max - 1))}"
+    else
+        printf '%s' "$s"
+    fi
+}
+
+ui_pad_right() {
+    local txt="$1" target="$2" len pad
+    len="${#txt}"
+    if (( len >= target )); then
+        printf '%s' "$txt"
+    else
+        pad=$((target - len))
+        printf '%s%*s' "$txt" "$pad" ""
+    fi
+}
+
+ui_rule() {
+    local min_w="${1:-48}" max_w="${2:-88}" rw
+    ui_get_term_size
+    rw=$((UI_COLS - 4))
+    (( rw < min_w )) && rw="$min_w"
+    (( rw > max_w )) && rw="$max_w"
+    printf '  %s%s%s\n' "$UI_FAINT" "$(ui_repeat "─" "$rw")" "$UI_R"
+}
+
+ui_banner() {
+    local subtitle="${1:-Autonomous VPN Server Deployment Pipeline — Stable Edition}"
+    printf '\n'
+    printf '  %sPanelXray Installer%s  %sv%s%s\n' "$UI_WHITE" "$UI_R" "$UI_FAINT" "$INSTALL_APP_VERSION" "$UI_R"
+    printf '  %s%s%s\n' "$UI_FAINT" "$subtitle" "$UI_R"
+    ui_rule 48 88
+    printf '\n'
+}
+
+ui_section() {
+    local title="$1" tag="${2:-}"
+    printf '\n'
+    if [[ -n "$tag" ]]; then
+        printf '  %s%s%s  %s%s%s\n' "$UI_WHITE" "$title" "$UI_R" "$UI_FAINT" "$tag" "$UI_R"
+    else
+        printf '  %s%s%s\n' "$UI_WHITE" "$title" "$UI_R"
+    fi
+    ui_rule 48 88
+}
+
+ui_status() {
+    local tag="$1" msg="$2" col ico
+    case "$tag" in
+        ok)   col="$UI_OK";    ico="✔" ;;
+        err)  col="$UI_ERR";   ico="✖" ;;
+        warn) col="$UI_WARN";  ico="▲" ;;
+        wait) col="$UI_ACC2";  ico="›" ;;
+        *)    col="$UI_ACC";   ico="●" ;;
+    esac
+    printf '  %s%s%s  %s\n' "$col" "$ico" "$UI_R" "$msg"
+}
+
+ui_add_log() {
+    local tag="$1" msg="$2" ts
+    ts="$(date '+%H:%M:%S')"
+    UI_LOGS+=("${ts}|${tag}|${msg}")
+    if (( ${#UI_LOGS[@]} > 80 )); then
+        UI_LOGS=("${UI_LOGS[@]: -80}")
+    fi
+}
+
+ui_extract_last_line() {
+    local logfile="$1"
+    [[ -s "$logfile" ]] || return 0
+    tail -n 12 "$logfile" 2>/dev/null \
+        | tr '\r' '\n' \
+        | sed -E $'s/\x1B\\[[0-9;?]*[ -/]*[@-~]//g' \
+        | sed -E 's/[[:cntrl:]]//g; s/^[[:space:]]+//; s/[[:space:]]+$//' \
+        | grep -v '^$' \
+        | grep -vE '^=+$|^-+$|^#+$' \
+        | tail -n 1
+}
+
+ui_refresh_meta() {
+    if [[ -s /etc/xray/domain ]]; then
+        UI_META_DOMAIN="$(tr -d '\r\n ' < /etc/xray/domain 2>/dev/null || echo "—")"
+    elif [[ -s /root/domain ]]; then
+        UI_META_DOMAIN="$(tr -d '\r\n ' < /root/domain 2>/dev/null || echo "—")"
+    fi
+    [[ -z "$UI_META_DOMAIN" ]] && UI_META_DOMAIN="—"
+    UI_META_USER="${username:-${INSTALL_LOGIN_USER:-User}}"
+    UI_META_EXP="${exp:-${INSTALL_LOGIN_EXP:-Lifetime}}"
+    UI_META_IP="${IP:-${ipsaya:-—}}"
+    UI_META_OS="${OS_Name:-$(grep -w PRETTY_NAME /etc/os-release 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '"')}"
+    [[ -z "$UI_META_OS" ]] && UI_META_OS="Linux"
+    UI_META_ARCH="${SYS_ARCH:-$(uname -m)}"
+    if [[ -n "${Ram_Total:-}" && "${Ram_Total:-0}" -gt 0 ]]; then
+        UI_META_RAM="${Ram_Usage:-0} / ${Ram_Total} MB"
+    fi
+}
+
+ui_render_dashboard() {
+    local spin_idx="${1:-0}" badge="${2:-[AUTO-INSTALL]}"
+    [[ -t 1 ]] || return 0
+
+    ui_get_term_size
+    ui_refresh_meta
+
+    local curr_size="${UI_COLS}x${UI_ROWS}"
+    local resized=0
+    if [[ -n "$UI_LAST_SIZE" && "$UI_LAST_SIZE" != "$curr_size" ]]; then
+        resized=1
+    fi
+    UI_LAST_SIZE="$curr_size"
+
+    local w=$((UI_COLS - 2))
+    (( w < 52 )) && w=52
+    (( w > 116 )) && w=116
+    local rule_len=$((w - 4))
+    (( rule_len < 44 )) && rule_len=44
+    local sep_line="  ${UI_GRAY}$(ui_repeat "─" "$rule_len")${UI_R}"
+
+    local now_ts elapsed mins secs time_str
+    now_ts="$(date +%s)"
+    elapsed=$((now_ts - ${start:-now_ts}))
+    (( elapsed < 0 )) && elapsed=0
+    mins=$((elapsed / 60))
+    secs=$((elapsed % 60))
+    printf -v time_str '%02d:%02d' "$mins" "$secs"
+
+    local out=""
+    local title_left="PANELXRAY INSTALLER PIPELINE"
+    local badge_right="v${INSTALL_APP_VERSION} ${badge}"
+    out+=$'\033[K\n'
+    if (( w >= 72 )); then
+        local pad_hdr=$((rule_len - ${#title_left} - ${#badge_right}))
+        (( pad_hdr < 2 )) && pad_hdr=2
+        out+="  ${UI_WHITE}${title_left}${UI_R}$(ui_repeat " " "$pad_hdr")${UI_GRAY}${badge_right}${UI_R}"$'\033[K\n'
+    else
+        out+="  ${UI_WHITE}${title_left}${UI_R}  ${UI_GRAY}${badge_right}${UI_R}"$'\033[K\n'
+    fi
+    out+="${sep_line}"$'\033[K\n'
+
+    local u_raw="@${UI_META_USER}"
+    if (( w < 76 )); then
+        local c1_w=$(((rule_len - 20) / 2))
+        (( c1_w < 12 )) && c1_w=12
+        local c2_w=$((rule_len - 20 - c1_w))
+        (( c2_w < 10 )) && c2_w=10
+        local full_w=$((rule_len - 11))
+        (( full_w < 20 )) && full_w=20
+
+        local u_val exp_val ip_val arch_val os_val dom_val
+        u_val="$(ui_pad_right "$(ui_clip "$u_raw" "$c1_w")" "$c1_w")"
+        ip_val="$(ui_pad_right "$(ui_clip "$UI_META_IP" "$c1_w")" "$c1_w")"
+        arch_val="$(ui_pad_right "$(ui_clip "$UI_META_ARCH" "$c1_w")" "$c1_w")"
+        exp_val="$(ui_clip "$UI_META_EXP" "$c2_w")"
+        os_val="$(ui_clip "$UI_META_OS" "$full_w")"
+        dom_val="$(ui_clip "$UI_META_DOMAIN" "$full_w")"
+
+        out+="    ${UI_GRAY}User   :${UI_R} ${UI_WHITE}${u_val}${UI_R}  ${UI_GRAY}Time :${UI_R} ${UI_WHITE}${time_str}${UI_R}"$'\033[K\n'
+        out+="    ${UI_GRAY}IP VPS :${UI_R} ${UI_WHITE}${ip_val}${UI_R}  ${UI_GRAY}Exp  :${UI_R} ${UI_WHITE}${exp_val}${UI_R}"$'\033[K\n'
+        out+="    ${UI_GRAY}Arch   :${UI_R} ${UI_WHITE}${arch_val}${UI_R}  ${UI_GRAY}RAM  :${UI_R} ${UI_WHITE}$(ui_clip "$UI_META_RAM" "$c2_w")${UI_R}"$'\033[K\n'
+        out+="    ${UI_GRAY}OS     :${UI_R} ${UI_CYAN}${os_val}${UI_R}"$'\033[K\n'
+        out+="    ${UI_GRAY}Domain :${UI_R} ${UI_WHITE}${dom_val}${UI_R}"$'\033[K\n'
+    else
+        local avail=$((rule_len - 29))
+        (( avail < 36 )) && avail=36
+        local c1_w=$((avail * 34 / 100))
+        (( c1_w < 14 )) && c1_w=14
+        (( c1_w > 26 )) && c1_w=26
+        local c2_w=$((avail * 42 / 100))
+        (( c2_w < 14 )) && c2_w=14
+        (( c2_w > 36 )) && c2_w=36
+        local c3_w=$((avail - c1_w - c2_w))
+        (( c3_w < 8 )) && c3_w=8
+
+        local u_val os_val ip_val arch_val exp_val dom_val ram_val
+        u_val="$(ui_pad_right "$(ui_clip "$u_raw" "$c1_w")" "$c1_w")"
+        os_val="$(ui_pad_right "$(ui_clip "$UI_META_OS" "$c2_w")" "$c2_w")"
+        ip_val="$(ui_pad_right "$(ui_clip "$UI_META_IP" "$c1_w")" "$c1_w")"
+        arch_val="$(ui_pad_right "$(ui_clip "$UI_META_ARCH" "$c2_w")" "$c2_w")"
+        exp_val="$(ui_clip "$UI_META_EXP" "$c3_w")"
+        dom_val="$(ui_pad_right "$(ui_clip "$UI_META_DOMAIN" "$c1_w")" "$c1_w")"
+        ram_val="$(ui_clip "$UI_META_RAM" "$((c2_w + c3_w + 8))")"
+
+        out+="    ${UI_GRAY}User   :${UI_R} ${UI_WHITE}${u_val}${UI_R} ${UI_GRAY}OS     :${UI_R} ${UI_CYAN}${os_val}${UI_R} ${UI_GRAY}Time :${UI_R} ${UI_WHITE}${time_str}${UI_R}"$'\033[K\n'
+        out+="    ${UI_GRAY}IP VPS :${UI_R} ${UI_WHITE}${ip_val}${UI_R} ${UI_GRAY}Arch   :${UI_R} ${UI_WHITE}${arch_val}${UI_R} ${UI_GRAY}Exp  :${UI_R} ${UI_WHITE}${exp_val}${UI_R}"$'\033[K\n'
+        out+="    ${UI_GRAY}Domain :${UI_R} ${UI_WHITE}${dom_val}${UI_R} ${UI_GRAY}RAM    :${UI_R} ${UI_WHITE}${ram_val}${UI_R}"$'\033[K\n'
+    fi
+
+    # Progress bar (exact DosUI style: ━ filled green + ┄ remaining gray)
+    local total_s="${INSTALL_TOTAL_STEPS:-25}"
+    local cur_s="${INSTALL_CURRENT_STEP:-0}"
+    local pct=0
+    if (( total_s > 0 )); then
+        pct=$((cur_s * 100 / total_s))
+        (( pct > 100 )) && pct=100
+    fi
+    local bar_len=$(((rule_len - 36) / 2))
+    (( bar_len < 12 )) && bar_len=12
+    (( bar_len > 32 )) && bar_len=32
+    local st_max=$((rule_len - bar_len - 23))
+    (( st_max < 16 )) && st_max=16
+
+    local filled=$((bar_len * pct / 100))
+    (( pct > 0 && filled == 0 )) && filled=1
+    (( filled > bar_len )) && filled="$bar_len"
+    local remain=$((bar_len - filled))
+    local bar="${UI_GREEN}$(ui_repeat "━" "$filled")${UI_GRAY}$(ui_repeat "┄" "$remain")${UI_R}"
+
+    local st_raw st_txt spin_ch pct_str
+    printf -v st_raw '[%02d/%02d] %s' "$cur_s" "$total_s" "$UI_CURRENT_LABEL"
+    st_txt="$(ui_pad_right "$(ui_clip "$st_raw" "$st_max")" "$st_max")"
+    printf -v pct_str '%3d%%' "$pct"
+    if [[ "$badge" == "[SELESAI]" ]]; then
+        spin_ch="${UI_GREEN}✔${UI_R}"
+    else
+        spin_ch="${UI_ACC}${UI_SPIN_FRAMES[$((spin_idx % ${#UI_SPIN_FRAMES[@]}))]}${UI_R}"
+    fi
+    out+="    ${UI_GRAY}Tahap  :${UI_R} ${UI_CYAN}${st_txt}${UI_R} [${bar}] ${pct_str} ${spin_ch}"$'\033[K\n'
+    out+="${sep_line}"$'\033[K\n'
+
+    # Adaptive Activity Log Window
+    local max_logs=6
+    if (( UI_ROWS > 24 )); then
+        max_logs=$((UI_ROWS - 14))
+        (( max_logs > 14 )) && max_logs=14
+        (( max_logs < 6 )) && max_logs=6
+    elif (( UI_ROWS < 20 )); then
+        max_logs=$((UI_ROWS - 13))
+        (( max_logs < 3 )) && max_logs=3
+    fi
+
+    local display_entries=("${UI_LOGS[@]}")
+    if [[ -n "$UI_LIVE_SUB" ]]; then
+        display_entries+=("$(date '+%H:%M:%S')|sub|${UI_LIVE_SUB}")
+    fi
+
+    local total_logs="${#display_entries[@]}"
+    local start_idx=0
+    if (( total_logs > max_logs )); then
+        start_idx=$((total_logs - max_logs))
+    fi
+    local max_tlen=$((rule_len - 16))
+    (( max_tlen < 22 )) && max_tlen=22
+
+    local i idx entry ts tag text marker
+    for (( i = 0; i < max_logs; i++ )); do
+        idx=$((start_idx + i))
+        if (( idx < total_logs )); then
+            entry="${display_entries[$idx]}"
+            ts="${entry%%|*}"
+            entry="${entry#*|}"
+            tag="${entry%%|*}"
+            text="${entry#*|}"
+            case "$tag" in
+                ok)   marker="${UI_GREEN}✔${UI_R}" ;;
+                err)  marker="${UI_RED}✖${UI_R}" ;;
+                warn) marker="${UI_YELLOW}▲${UI_R}" ;;
+                sub)  marker="${UI_GRAY}›${UI_R}" ;;
+                *)    marker="${UI_CYAN}●${UI_R}" ;;
+            esac
+            out+="    ${UI_GRAY}[${ts}]${UI_R} ${marker}  $(ui_clip "$text" "$max_tlen")"$'\033[K\n'
+        else
+            out+=$'\033[K\n'
+        fi
+    done
+
+    out+="${sep_line}"$'\033[K\n'
+    local footer_left="[Ctrl+C] Hentikan Proses"
+    local footer_right="[Log] ${INSTALL_LOG_FILE}"
+    if (( w >= 68 )); then
+        local f_pad=$((rule_len - ${#footer_left} - ${#footer_right} - 2))
+        (( f_pad < 2 )) && f_pad=2
+        out+="    ${UI_GRAY}${footer_left}$(ui_repeat " " "$f_pad")${footer_right}${UI_R}"$'\033[K\n'
+    else
+        out+="    ${UI_GRAY}${footer_left}   ${footer_right}${UI_R}"$'\033[K\n'
+    fi
+
+    if (( UI_RENDERED_ONCE == 0 || resized == 1 )); then
+        clear
+        printf '%s%s\033[J' "$UI_HIDE" "$out"
+        UI_RENDERED_ONCE=1
+    else
+        printf '\033[H%s\033[J' "$out"
+    fi
+}
+
+ui_run_bg_with_spinner() {
+    local msg="$1"
+    shift
+    local tmp_log pid i=0 rc=0 sub=""
+    mkdir -p "$(dirname "$INSTALL_LOG_FILE")" 2>/dev/null || true
+    tmp_log="$(mktemp /tmp/panelxray-prep.XXXXXX.log)"
+    ( "$@" ) >"$tmp_log" 2>&1 &
+    pid=$!
+    UI_ACTIVE_STEP_PID="$pid"
+    if [[ -t 1 ]]; then
+        printf '%s' "$UI_HIDE"
+        while kill -0 "$pid" 2>/dev/null; do
+            sub="$(ui_extract_last_line "$tmp_log")"
+            if [[ -n "$sub" ]]; then
+                printf '\r%s  %s%s%s  %s %s— %s%s' \
+                    "$UI_EL" "$UI_ACC" "${UI_SPIN_FRAMES[$((i % ${#UI_SPIN_FRAMES[@]}))]}" "$UI_R" \
+                    "$msg" "$UI_MUTED" "$(ui_clip "$sub" 42)" "$UI_R"
+            else
+                printf '\r%s  %s%s%s  %s' \
+                    "$UI_EL" "$UI_ACC" "${UI_SPIN_FRAMES[$((i % ${#UI_SPIN_FRAMES[@]}))]}" "$UI_R" "$msg"
+            fi
+            i=$((i + 1))
+            sleep 0.12
+        done
+        wait "$pid" || rc=$?
+        UI_ACTIVE_STEP_PID=""
+        printf '\r%s%s' "$UI_EL" "$UI_SHOW"
+    else
+        wait "$pid" || rc=$?
+        UI_ACTIVE_STEP_PID=""
+    fi
+    cat "$tmp_log" >>"$INSTALL_LOG_FILE" 2>/dev/null || true
+    rm -f "$tmp_log"
+    return "$rc"
+}
+
 load_subscription_users() {
     local content
 
@@ -123,36 +524,42 @@ resolve_subscription_expiry() {
 
 enforce_subscription_login() {
     local users_data input_user expiry today_ts exp_ts
+    clear
+    ui_banner "Autonomous VPN Server Deployment Pipeline — Debian & Ubuntu"
+    ui_section "Autentikasi Lisensi" "(Pre-Install)"
+    printf '  %sMasukkan username terdaftar dari server lisensi%s\n\n' "$UI_FAINT" "$UI_R"
+
     users_data="$(load_subscription_users 2>/dev/null || true)"
 
     if [[ -z "$users_data" ]]; then
-        echo "Gagal memuat data user dari server lisensi (raw GitHub)."
-        echo "Pastikan URL raw GitHub aktif dan server memiliki koneksi internet."
+        ui_status err "Gagal memuat data user dari server lisensi (raw GitHub)."
+        printf '     %sPastikan URL raw GitHub aktif dan server memiliki koneksi internet.%s\n\n' "$UI_MUTED" "$UI_R"
         exit 1
     fi
 
-    read -rp "Masukkan username terdaftar: " input_user
+    printf '  %s❯%s Username: ' "$UI_ACC" "$UI_R"
+    read -r input_user
     input_user="$(echo "$input_user" | xargs)"
     if [[ -z "$input_user" ]]; then
-        echo "Username tidak boleh kosong."
+        ui_status err "Username tidak boleh kosong."
         exit 1
     fi
 
     expiry="$(resolve_subscription_expiry "$users_data" "$input_user" 2>/dev/null || true)"
     if [[ -z "$expiry" ]]; then
-        echo "Username tidak terdaftar."
+        ui_status err "Username '${input_user}' tidak terdaftar."
         exit 1
     fi
 
     if [[ "$expiry" != "Lifetime" ]]; then
         if ! date -d "$expiry" +%s >/dev/null 2>&1; then
-            echo "Format expiry untuk user $input_user tidak valid: $expiry"
+            ui_status err "Format expiry untuk user ${input_user} tidak valid: ${expiry}"
             exit 1
         fi
         today_ts="$(date -d "$(date +%F)" +%s)"
         exp_ts="$(date -d "$expiry" +%s)"
         if [[ "$exp_ts" -lt "$today_ts" ]]; then
-            echo "Masa aktif user $input_user sudah habis pada $expiry."
+            ui_status err "Masa aktif user ${input_user} sudah habis pada ${expiry}."
             exit 1
         fi
     fi
@@ -164,17 +571,35 @@ enforce_subscription_login() {
     echo "$INSTALL_LOGIN_EXP" >/usr/bin/e
     chmod 644 /usr/bin/user /usr/bin/e 2>/dev/null || true
 
-    echo "Login berhasil untuk user: $INSTALL_LOGIN_USER"
-    echo "Masa aktif: $INSTALL_LOGIN_EXP"
+    printf '\n'
+    ui_status ok "Login berhasil! Mempersiapkan repositori & lingkungan sistem..."
+    printf '    %sUser   :%s %s@%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "$INSTALL_LOGIN_USER" "$UI_R"
+    printf '    %sExpiry :%s %s%s%s\n\n' "$UI_GRAY" "$UI_R" "$UI_CYAN" "$INSTALL_LOGIN_EXP" "$UI_R"
 }
+
+mkdir -p "$(dirname "$INSTALL_LOG_FILE")" 2>/dev/null || true
+: >"$INSTALL_LOG_FILE" 2>/dev/null || true
+
+if [ "${EUID}" -ne 0 ]; then
+    ui_status err "Script ini harus dijalankan sebagai root (gunakan sudo -i atau login root)."
+    exit 1
+fi
+if [ "$(systemd-detect-virt 2>/dev/null || true)" == "openvz" ]; then
+    ui_status err "Virtualisasi OpenVZ tidak didukung."
+    exit 1
+fi
 
 enforce_subscription_login
 
-sanitize_apt_sources
-safe_apt_update
-apt upgrade -y
-apt install -y curl
-apt install -y gawk
+sanitize_apt_sources >>"$INSTALL_LOG_FILE" 2>&1 || true
+if ! ui_run_bg_with_spinner "Memperbarui indeks paket APT..." safe_apt_update; then
+    ui_status err "Repositori APT bermasalah. Periksa /var/log/kyt-apt-sanitize.log"
+    exit 1
+fi
+ui_run_bg_with_spinner "Mengupgrade sistem & memasang utilitas dasar (curl, gawk)..." bash -c '
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y curl gawk
+' || true
+ui_status ok "Repositori & paket prasyarat siap"
 Green="\e[92;1m"
 RED="\033[31m"
 YELLOW="\033[33m"
@@ -182,103 +607,29 @@ BLUE="\033[36m"
 FONT="\033[0m"
 GREENBG="\033[42;37m"
 REDBG="\033[41;37m"
-OK="${Green}--->${FONT}"
-ERROR="${RED}[ERROR]${FONT}"
+OK="${Green}✔${FONT}"
+ERROR="${RED}✖${FONT}"
 GRAY="\e[1;30m"
 NC='\e[0m'
 red='\e[1;31m'
 green='\e[0;32m'
 TIME=$(date '+%d %b %Y')
-ipsaya=$(wget -qO- ipinfo.io/ip)
+ipsaya="$(curl -fsS --max-time 8 https://ipinfo.io/ip 2>/dev/null || curl -fsS --max-time 8 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
 TIMES="10"
 CHATID="${INSTALL_NOTIFY_CHATID:-}"
 KEY="${INSTALL_NOTIFY_TOKEN:-}"
 URL="https://api.telegram.org/bot${KEY}/sendMessage"
-# ===================
-clear
-  # // Exporint IP AddressInformation
-export IP=$( curl -sS icanhazip.com )
+export IP="${ipsaya}"
+MYIP="${ipsaya}"
 
-# // Clear Data
-clear
-clear && clear && clear
-clear;clear;clear
-
-  # // Banner
-echo -e "${YELLOW}----------------------------------------------------------${NC}"
-echo -e "  Welcome Lunatic Tunneling ${YELLOW}(${NC}${green} Stable Edition ${NC}${YELLOW})${NC}"
-echo -e " This Will Quick Setup VPN Server On Your Server"
-echo -e "  Auther : ${green} Lunatic® ${NC}${YELLOW}(${NC} ${green} LunaticTunnel ${NC}${YELLOW})${NC}"
-echo -e " © Recode By My Lunatic Tunneling${YELLOW}(${NC} 2023 ${YELLOW})${NC}"
-echo -e "${YELLOW}----------------------------------------------------------${NC}"
-echo ""
-sleep 2
-###### IZIN SC 
-
-# // Checking Os Architecture
-SYS_ARCH=$(uname -m)
-if [[ "$SYS_ARCH" == "x86_64" ]] || [[ "$SYS_ARCH" == "aarch64" ]]; then
-    echo -e "${OK} Your Architecture Is Supported ( ${green}${SYS_ARCH}${NC} )"
-else
-    echo -e "${ERROR} Your Architecture Is Not Supported ( ${YELLOW}${SYS_ARCH}${NC} )"
-    exit 1
-fi
-
-# // Checking System
-if [[ $( cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g' ) == "ubuntu" ]]; then
-    echo -e "${OK} Your OS Is Supported ( ${green}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${NC} )"
-elif [[ $( cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g' ) == "debian" ]]; then
-    echo -e "${OK} Your OS Is Supported ( ${green}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${NC} )"
-else
-    echo -e "${ERROR} Your OS Is Not Supported ( ${YELLOW}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${NC} )"
-    exit 1
-fi
-
-# // IP Address Validating
-if [[ $IP == "" ]]; then
-    echo -e "${ERROR} IP Address ( ${YELLOW}Not Detected${NC} )"
-else
-    echo -e "${OK} IP Address ( ${green}$IP${NC} )"
-fi
-
-# // Validate Successfull
-echo ""
-read -p "$( echo -e "Press ${GRAY}[ ${NC}${green}Enter${NC} ${GRAY}]${NC} For Starting Installation") "
-echo ""
-clear
-if [ "${EUID}" -ne 0 ]; then
-		echo "You need to run this script as root"
-		exit 1
-fi
-if [ "$(systemd-detect-virt)" == "openvz" ]; then
-		echo "OpenVZ is not supported"
-		exit 1
-fi
-red='\e[1;31m'
-green='\e[0;32m'
-NC='\e[0m'
-#IZIN SCRIPT
-MYIP=$(curl -sS ipv4.icanhazip.com)
-echo -e "\e[32mloading...\e[0m"
-clear
-#IZIN SCRIPT
-MYIP=$(curl -sS ipv4.icanhazip.com)
-echo -e "\e[32mloading...\e[0m" 
-clear
-# Version sc
-clear
-#########################
-# USERNAME
+# Username & Expiry
 username="${INSTALL_LOGIN_USER:-$(cat /usr/bin/user 2>/dev/null || hostname -s 2>/dev/null || echo User)}"
 expx="${INSTALL_LOGIN_EXP:-$(cat /usr/bin/e 2>/dev/null || echo Lifetime)}"
 echo "$username" >/usr/bin/user
 echo "$expx" >/usr/bin/e
-# DETAIL ORDER
 username=$(cat /usr/bin/user 2>/dev/null || echo User)
 oid=$(cat /usr/bin/ver 2>/dev/null || echo "latest")
 exp=$(cat /usr/bin/e 2>/dev/null || echo Lifetime)
-clear
-# CERTIFICATE STATUS
 valid="$exp"
 today=$(date -d "0 days" +"%Y-%m-%d")
 certifacate="Unknown"
@@ -289,78 +640,199 @@ if [[ "$valid" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
         certifacate=$(((d1 - d2) / 86400))
     fi
 fi
-# VPS Information
 DATE=$(date +'%Y-%m-%d')
 datediff() {
     d1=$(date -d "$1" +%s)
     d2=$(date -d "$2" +%s)
     echo -e "$COLOR1 $NC Expiry In   : $(( (d1 - d2) / 86400 )) Days"
 }
-mai="datediff "$Exp" "$DATE""
-
-# Status ExpiRED Active | Geo Project
 Info="(${green}Active${NC})"
 Error="(${RED}ExpiRED${NC})"
-today=$(date -d "0 days" +"%Y-%m-%d")
 Exp1="$exp"
 if [[ "$Exp1" == "Lifetime" ]] || [[ $today < $Exp1 ]]; then
-sts="${Info}"
+    sts="${Info}"
 else
-sts="${Error}"
+    sts="${Error}"
 fi
-echo -e "\e[32mloading...\e[0m"
+
+# System info
+SYS_ARCH="$(uname -m)"
+OS_ID="$(. /etc/os-release 2>/dev/null && echo "$ID")"
+OS_Name="$(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME")"
+export OS_Name
+export Kernel="$(uname -r)"
+export Arch="$SYS_ARCH"
+export tanggal="$(date -d "0 days" +"%d-%m-%Y - %X")"
+mem_used=0
+mem_total=0
+while IFS=":" read -r a b; do
+    case $a in
+        "MemTotal") ((mem_used+=${b/kB})); mem_total="${b/kB}" ;;
+        "Shmem") ((mem_used+=${b/kB})) ;;
+        "MemFree" | "Buffers" | "Cached" | "SReclaimable")
+            mem_used="$((mem_used-=${b/kB}))" ;;
+    esac
+done < /proc/meminfo
+Ram_Usage="$((mem_used / 1024))"
+Ram_Total="$((mem_total / 1024))"
+
+# Welcome & Preflight Overview Screen (cli.py style)
 clear
+ui_banner "Autonomous VPN Server Deployment Pipeline — Stable Edition"
+ui_section "Informasi Server" "(Pratinjau Instalasi)"
+printf '    %sUser   :%s %s%s%s  %sOS     :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "$(ui_pad_right "$(ui_clip "@${username}" 22)" 22)" "$UI_R" "$UI_GRAY" "$UI_R" "$UI_CYAN" "$OS_Name" "$UI_R"
+printf '    %sExpiry :%s %s%s%s  %sArch   :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "$(ui_pad_right "$(ui_clip "${exp}" 22)" 22)" "$UI_R" "$UI_GRAY" "$UI_R" "$UI_WHITE" "$SYS_ARCH" "$UI_R"
+printf '    %sIP VPS :%s %s%s%s  %sKernel :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "$(ui_pad_right "$(ui_clip "${IP:-Not Detected}" 22)" 22)" "$UI_R" "$UI_GRAY" "$UI_R" "$UI_WHITE" "$Kernel" "$UI_R"
+printf '    %sRAM    :%s %s%s%s  %sLog    :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "$(ui_pad_right "$(ui_clip "${Ram_Usage} / ${Ram_Total} MB" 22)" 22)" "$UI_R" "$UI_GRAY" "$UI_R" "$UI_MUTED" "$INSTALL_LOG_FILE" "$UI_R"
+ui_rule 48 88
+printf '\n'
+
+if [[ "$SYS_ARCH" == "x86_64" ]] || [[ "$SYS_ARCH" == "aarch64" ]]; then
+    ui_status ok "Arsitektur didukung (${UI_WHITE}${SYS_ARCH}${UI_R})"
+else
+    ui_status err "Arsitektur tidak didukung (${SYS_ARCH})"
+    exit 1
+fi
+
+if [[ "$OS_ID" == "ubuntu" || "$OS_ID" == "debian" ]]; then
+    ui_status ok "Sistem operasi didukung (${UI_WHITE}${OS_Name}${UI_R})"
+else
+    ui_status err "Sistem operasi tidak didukung (${OS_Name})"
+    exit 1
+fi
+
+if [[ -z "$ipsaya" ]]; then
+    ui_status warn "IP publik belum terdeteksi otomatis"
+else
+    ui_status ok "IP publik terdeteksi (${UI_WHITE}${IP}${UI_R})"
+fi
+
+printf '\n'
+printf '  %s❯%s Tekan %s[Enter]%s untuk memulai instalasi... ' "$UI_ACC" "$UI_R" "$UI_GREEN" "$UI_R"
+read -r _
 # REPO    
     REPO="https://raw.githubusercontent.com/dalifajr/panelxray/main/"
 
 ####
 start=$(date +%s)
 secs_to_human() {
-    echo "Installation time : $((${1} / 3600)) hours $(((${1} / 60) % 60)) minute's $((${1} % 60)) seconds"
+    local secs="${1:-0}"
+    printf '%02dj %02dm %02ds' "$((secs / 3600))" "$(((secs / 60) % 60))" "$((secs % 60))"
 }
 
 INSTALL_TOTAL_STEPS=25
 INSTALL_CURRENT_STEP=0
 
-draw_install_progress() {
-    local label="$1" width=40 filled percent bar empty
-    percent=$((INSTALL_CURRENT_STEP * 100 / INSTALL_TOTAL_STEPS))
-    filled=$((percent * width / 100))
-    empty=$((width - filled))
-    bar="$(printf '%*s' "$filled" '' | tr ' ' '#')"
-    bar+="$(printf '%*s' "$empty" '' | tr ' ' '-')"
-    printf "\r${YELLOW}Progress:${NC} [%2d/%2d] [%s] %3d%% - %s\n" \
-        "$INSTALL_CURRENT_STEP" "$INSTALL_TOTAL_STEPS" "$bar" "$percent" "$label"
+run_install_step_interactive() {
+    local label="$1" fn="$2" step_start step_dur rc=0
+    INSTALL_CURRENT_STEP=$((INSTALL_CURRENT_STEP + 1))
+    UI_CURRENT_LABEL="$label"
+    UI_LIVE_SUB=""
+    ui_add_log info "Menjalankan ${label} (interaktif)..."
+
+    [[ -t 1 ]] && printf '%s' "$UI_SHOW"
+    step_start="$(date +%s)"
+    "$fn" || rc=$?
+    step_dur=$(($(date +%s) - step_start))
+
+    if (( rc == 0 )); then
+        if [[ "$fn" == "pasang_domain" && -s /etc/xray/domain ]]; then
+            local dom_now
+            dom_now="$(tr -d '\r\n ' < /etc/xray/domain 2>/dev/null || true)"
+            ui_add_log ok "${label} selesai (${dom_now}, ${step_dur}s)"
+        else
+            ui_add_log ok "${label} selesai (${step_dur}s)"
+        fi
+    else
+        ui_add_log warn "${label} selesai dengan catatan (exit ${rc}, ${step_dur}s)"
+    fi
+    UI_RENDERED_ONCE=0
+    ui_render_dashboard 0 "[AUTO-INSTALL]"
 }
 
 run_install_step() {
-    local label="$1" fn="$2"
+    local label="$1" fn="$2" critical="${3:-0}"
+    local tmp_log pid step_start step_dur rc=0 spin=0 sub=""
+
     INSTALL_CURRENT_STEP=$((INSTALL_CURRENT_STEP + 1))
-    draw_install_progress "$label"
-    "$fn"
+    UI_CURRENT_LABEL="$label"
+    UI_LIVE_SUB=""
+    ui_add_log info "Menjalankan ${label}..."
+
+    if [[ ! -t 1 ]]; then
+        printf '  ▸  [%02d/%02d] %s ...\n' "$INSTALL_CURRENT_STEP" "$INSTALL_TOTAL_STEPS" "$label"
+        step_start="$(date +%s)"
+        {
+            printf '\n===== [%s] STEP %02d/%02d: %s =====\n' "$(date '+%F %T')" "$INSTALL_CURRENT_STEP" "$INSTALL_TOTAL_STEPS" "$label"
+            "$fn"
+        } >>"$INSTALL_LOG_FILE" 2>&1 || rc=$?
+        step_dur=$(($(date +%s) - step_start))
+        if (( rc == 0 )); then
+            printf '  ✔  [%02d/%02d] %s selesai (%ss)\n' "$INSTALL_CURRENT_STEP" "$INSTALL_TOTAL_STEPS" "$label" "$step_dur"
+        else
+            printf '  ✖  [%02d/%02d] %s gagal (exit %s)\n' "$INSTALL_CURRENT_STEP" "$INSTALL_TOTAL_STEPS" "$label" "$rc"
+            (( critical == 1 )) && exit "$rc"
+        fi
+        return 0
+    fi
+
+    tmp_log="$(mktemp /tmp/panelxray-step.XXXXXX.log)"
+    step_start="$(date +%s)"
+    ( "$fn" ) >"$tmp_log" 2>&1 &
+    pid=$!
+    UI_ACTIVE_STEP_PID="$pid"
+
+    ui_render_dashboard "$spin" "[AUTO-INSTALL]"
+    while kill -0 "$pid" 2>/dev/null; do
+        sub="$(ui_extract_last_line "$tmp_log")"
+        [[ -n "$sub" ]] && UI_LIVE_SUB="$sub"
+        ui_render_dashboard "$spin" "[AUTO-INSTALL]"
+        spin=$((spin + 1))
+        sleep 0.4
+    done
+    wait "$pid" || rc=$?
+    UI_ACTIVE_STEP_PID=""
+    step_dur=$(($(date +%s) - step_start))
+    UI_LIVE_SUB=""
+
+    {
+        printf '\n===== [%s] STEP %02d/%02d: %s (exit=%s, %ss) =====\n' \
+            "$(date '+%F %T')" "$INSTALL_CURRENT_STEP" "$INSTALL_TOTAL_STEPS" "$label" "$rc" "$step_dur"
+        cat "$tmp_log"
+    } >>"$INSTALL_LOG_FILE" 2>/dev/null || true
+
+    if (( rc == 0 )); then
+        ui_add_log ok "${label} selesai (${step_dur}s)"
+        ui_render_dashboard "$spin" "[AUTO-INSTALL]"
+    else
+        ui_add_log err "${label} gagal (exit ${rc}, ${step_dur}s)"
+        ui_render_dashboard "$spin" "[ERROR]"
+        if (( critical == 1 )); then
+            printf '%s\n' "$UI_SHOW"
+            ui_section "Detail Error: ${label}" "(exit ${rc})"
+            tail -n 15 "$tmp_log" 2>/dev/null | sed 's/^/    /'
+            printf '\n'
+            ui_status err "Instalasi berhenti pada tahap '${label}'. Cek log lengkap: ${INSTALL_LOG_FILE}"
+            rm -f "$tmp_log"
+            exit "$rc"
+        fi
+    fi
+    rm -f "$tmp_log"
 }
 
-### Status
+### Status (kompatibel wrapper & tercatat rapi di log)
 function print_ok() {
-    echo -e "${OK} ${BLUE} $1 ${FONT}"
+    echo "✔ $1"
 }
 function print_install() {
-	echo -e "${green} =============================== ${FONT}"
-    echo -e "${YELLOW} # $1 ${FONT}"
-	echo -e "${green} =============================== ${FONT}"
-    sleep 1
+    echo "● Memasang $1..."
 }
-
 function print_error() {
-    echo -e "${ERROR} ${REDBG} $1 ${FONT}"
+    echo "✖ $1"
 }
-
 function print_success() {
     if [[ 0 -eq $? ]]; then
-		echo -e "${green} =============================== ${FONT}"
-        echo -e "${Green} # $1 berhasil dipasang"
-		echo -e "${green} =============================== ${FONT}"
-        sleep 2
+        echo "✔ $1 berhasil dipasang"
     fi
 }
 
@@ -371,37 +843,15 @@ function is_root() {
     else
         print_error "The current user is not the root user, please switch to the root user and run the script again"
     fi
-
 }
 
-# Buat direktori xray
-print_install "Membuat direktori xray"
-    mkdir -p /etc/xray
-    curl -s ifconfig.me > /etc/xray/ipvps
-    touch /etc/xray/domain
-    mkdir -p /var/log/xray
-    touch /var/log/xray/access.log /var/log/xray/error.log
-    chown -R www-data:www-data /var/log/xray
-    chmod 755 /var/log/xray
-    chmod 644 /var/log/xray/access.log /var/log/xray/error.log
-    mkdir -p /var/lib/kyt >/dev/null 2>&1
-    # // Ram Information
-    while IFS=":" read -r a b; do
-    case $a in
-        "MemTotal") ((mem_used+=${b/kB})); mem_total="${b/kB}" ;;
-        "Shmem") ((mem_used+=${b/kB}))  ;;
-        "MemFree" | "Buffers" | "Cached" | "SReclaimable")
-        mem_used="$((mem_used-=${b/kB}))"
-    ;;
-    esac
-    done < /proc/meminfo
-    Ram_Usage="$((mem_used / 1024))"
-    Ram_Total="$((mem_total / 1024))"
-    export tanggal=`date -d "0 days" +"%d-%m-%Y - %X" `
-    export OS_Name=$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/PRETTY_NAME//g' | sed 's/=//g' | sed 's/"//g' )
-    export Kernel=$( uname -r )
-    export Arch=$( uname -m )
-    export IP=$( curl -s https://ipinfo.io/ip/ )
+# Buat direktori awal xray secara sunyi sebelum pipeline utama dimulai
+mkdir -p /etc/xray /var/log/xray /var/lib/kyt >/dev/null 2>&1
+printf '%s\n' "${IP:-}" > /etc/xray/ipvps
+touch /etc/xray/domain /var/log/xray/access.log /var/log/xray/error.log
+chown -R www-data:www-data /var/log/xray 2>/dev/null || true
+chmod 755 /var/log/xray 2>/dev/null || true
+chmod 644 /var/log/xray/access.log /var/log/xray/error.log 2>/dev/null || true
 
 # Change Environment System
 function first_setup(){
@@ -532,58 +982,60 @@ function preflight_check(){
 clear
 # Fungsi input domain
 function pasang_domain() {
-echo -e ""
-clear
-    echo -e "   .----------------------------------."
-echo -e "   |\e[1;32mPlease Select a Domain Type Below \e[0m|"
-echo -e "   '----------------------------------'"
-echo -e "     \e[1;32m1)\e[0m Domain Sendiri"
-echo -e "     \e[1;32m2)\e[0m Gunakan Domain Random Khusus Digital ocean ISP LAIN ✖️ "
-echo -e "   ------------------------------------"
-read -p "   Please select numbers 1-2 or Any Button(Random) : " host
-echo ""
-if [[ $host == "1" ]]; then
-echo -e "   \e[1;32mPlease Enter Your Subdomain $NC"
-read -p "   Subdomain: " host1
-host1="$(printf '%s' "$host1" | tr -d '\r\n ')"
-if [[ -z "$host1" ]]; then
-    fallback_ip="$(curl -fsS --max-time 8 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
-    host1="${fallback_ip}.sslip.io"
-fi
-mkdir -p /var/lib/kyt /etc/xray
-echo "IP=" >> /var/lib/kyt/ipvps.conf
-echo "$host1" > /etc/xray/domain
-echo "$host1" > /root/domain
-echo ""
-elif [[ $host == "2" ]]; then
-# Install Cloudflare DNS subdomain (transparan & lintas-arsitektur)
-wget -q "${REPO}limit/cf-arm.sh" -O /root/cf.sh && sed -i 's/\r$//' /root/cf.sh && chmod +x /root/cf.sh && /root/cf.sh
-rm -f /root/cf.sh
-clear
-else
-print_install "Auto Domain (sslip.io) Digunakan"
-fallback_ip="$(curl -fsS --max-time 8 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
-auto_domain="${fallback_ip:-localhost}"
-if [[ "$auto_domain" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    auto_domain="${auto_domain}.sslip.io"
-fi
-mkdir -p /var/lib/kyt /etc/xray
-echo "IP=" >> /var/lib/kyt/ipvps.conf
-echo "$auto_domain" > /etc/xray/domain
-echo "$auto_domain" > /root/domain
-clear
-fi
-if [[ ! -s /etc/xray/domain && -s /root/domain ]]; then
-    cp -f /root/domain /etc/xray/domain
-elif [[ -s /etc/xray/domain && ! -s /root/domain ]]; then
-    cp -f /etc/xray/domain /root/domain
-fi
+    clear
+    ui_banner "Konfigurasi Domain Server — Tahap ${INSTALL_CURRENT_STEP}/${INSTALL_TOTAL_STEPS}"
+    ui_section "Pilih Mode Domain" "(SSL · Xray · Nginx · HAProxy · OpenVPN)"
+    printf '\n'
+    printf '  %s 1 %s %sDomain Sendiri%s              %s(Subdomain milik Anda yang sudah dipointing ke IP VPS)%s\n' "$UI_ACC" "$UI_R" "$UI_WHITE" "$UI_R" "$UI_FAINT" "$UI_R"
+    printf '  %s 2 %s %sDomain Random Cloudflare%s    %s(Konfigurasi otomatis via Cloudflare API — BETA)%s\n' "$UI_ACC" "$UI_R" "$UI_WHITE" "$UI_R" "$UI_FAINT" "$UI_R"
+    printf '  %s ⏎ %s %sAuto Domain (sslip.io)%s      %s(Instan menggunakan IP VPS tanpa setup DNS manual)%s\n' "$UI_MUTED" "$UI_R" "$UI_WHITE" "$UI_R" "$UI_FAINT" "$UI_R"
+    printf '\n'
+    printf '  %s❯%s Pilih mode [1/2/Enter]: ' "$UI_ACC" "$UI_R"
+    read -r host
+    printf '\n'
+    if [[ "$host" == "1" ]]; then
+        printf '  %s❯%s Masukkan Subdomain: ' "$UI_ACC" "$UI_R"
+        read -r host1
+        host1="$(printf '%s' "$host1" | tr -d '\r\n ')"
+        if [[ -z "$host1" ]]; then
+            fallback_ip="$(curl -fsS --max-time 8 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
+            host1="${fallback_ip}.sslip.io"
+        fi
+        mkdir -p /var/lib/kyt /etc/xray
+        echo "IP=" >> /var/lib/kyt/ipvps.conf
+        echo "$host1" > /etc/xray/domain
+        echo "$host1" > /root/domain
+        ui_status ok "Domain disimpan: ${UI_WHITE}${host1}${UI_R}"
+        sleep 0.6
+    elif [[ "$host" == "2" ]]; then
+        ui_status wait "Memuat utilitas Cloudflare DNS..."
+        wget -q "${REPO}limit/cf-arm.sh" -O /root/cf.sh && sed -i 's/\r$//' /root/cf.sh && chmod +x /root/cf.sh && /root/cf.sh
+        rm -f /root/cf.sh
+    else
+        fallback_ip="$(curl -fsS --max-time 8 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
+        auto_domain="${fallback_ip:-localhost}"
+        if [[ "$auto_domain" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            auto_domain="${auto_domain}.sslip.io"
+        fi
+        mkdir -p /var/lib/kyt /etc/xray
+        echo "IP=" >> /var/lib/kyt/ipvps.conf
+        echo "$auto_domain" > /etc/xray/domain
+        echo "$auto_domain" > /root/domain
+        ui_status ok "Auto Domain digunakan: ${UI_WHITE}${auto_domain}${UI_R}"
+        sleep 0.6
+    fi
+    if [[ ! -s /etc/xray/domain && -s /root/domain ]]; then
+        cp -f /root/domain /etc/xray/domain
+    elif [[ -s /etc/xray/domain && ! -s /root/domain ]]; then
+        cp -f /etc/xray/domain /root/domain
+    fi
 }
 
-clear
 # // GANTI PASSWORD DEFAULT
 restart_system() {
     [[ -n "${KEY:-}" && -n "${CHATID:-}" ]] || return 0
+    local dom_now
+    dom_now="$(cat /etc/xray/domain 2>/dev/null || echo "${domain:-localhost}")"
     USRSC=$(cat /usr/bin/user 2>/dev/null || echo User)
     EXPSC=$(cat /usr/bin/e 2>/dev/null || echo Lifetime)
     TIMEZONE=$(printf '%(%H:%M:%S)T')
@@ -592,7 +1044,7 @@ restart_system() {
 <b>⚡PANELXRAY INSTALLED⚡</b>
 <code>────────────────────</code>
 <code>ID     : </code><code>$USRSC</code>
-<code>Domain : </code><code>$domain</code>
+<code>Domain : </code><code>$dom_now</code>
 <code>Date   : </code><code>$TIME</code>
 <code>Time   : </code><code>$TIMEZONE</code>
 <code>Ip vps : </code><code>$ipsaya</code>
@@ -1328,6 +1780,7 @@ clear
 function ins_vnstat(){
 clear
 print_install "Menginstall Vnstat"
+NET="${NET:-$(ip -o -4 route show to default 2>/dev/null | awk '{print $5; exit}')}"
 # Use official distro vnstat package (flag -u was removed in vnStat 2.x)
 apt-get install -y vnstat >/dev/null 2>&1 || apt -y install vnstat >/dev/null 2>&1
 if [[ -f /etc/vnstat.conf && -n "${NET:-}" ]]; then
@@ -1856,20 +2309,20 @@ print_success "Verifikasi Xray"
 
 # Fingsi Install Script
 function instal(){
-clear
     if declare -F password_default >/dev/null 2>&1; then
         INSTALL_TOTAL_STEPS=26
     else
         INSTALL_TOTAL_STEPS=25
     fi
-    run_install_step "Preflight Check" preflight_check
-    run_install_step "Setup Dasar Sistem" first_setup
+    UI_RENDERED_ONCE=0
+    run_install_step "Preflight Check" preflight_check 1
+    run_install_step "Setup Dasar Sistem" first_setup 1
     run_install_step "Install Nginx" nginx_install
     run_install_step "Install Paket Dasar" base_package
     run_install_step "Siapkan Folder Xray" make_folder_xray
-    run_install_step "Konfigurasi Domain" pasang_domain
+    run_install_step_interactive "Konfigurasi Domain" pasang_domain
     if declare -F password_default >/dev/null 2>&1; then
-        run_install_step "Atur Password Default" password_default
+        run_install_step_interactive "Atur Password Default" password_default
     fi
     run_install_step "Pasang Sertifikat SSL" pasang_ssl
     run_install_step "Install Xray Core" install_xray
@@ -1881,20 +2334,23 @@ clear
     run_install_step "Install Vnstat" ins_vnstat
     run_install_step "Install OpenVPN" ins_openvpn
     run_install_step "Setup Backup" ins_backup
-    run_install_step "Setup Bandwidth Limiter" ins_swab
+    run_install_step "Setup Swap & BBR" ins_swab
     run_install_step "Setup Fail2ban" ins_Fail2ban
     run_install_step "Setup WebSocket Proxy" ins_epro
     run_install_step "Restart Semua Layanan" ins_restart
     run_install_step "Install Menu" menu
-    run_install_step "Setup Profil" profile
+    run_install_step "Setup Profil & Cron" profile
     run_install_step "Enable Service" enable_services
-    run_install_step "Verifikasi Xray" verify_xray_health
+    run_install_step "Verifikasi Xray" verify_xray_health 1
     run_install_step "Kirim Notifikasi" restart_system
-    echo -e "${green}Progress instalasi: 100% selesai.${NC}"
+
+    UI_CURRENT_LABEL="Semua Tahap Selesai"
+    ui_add_log ok "Seluruh layanan PanelXray siap digunakan"
+    ui_render_dashboard 0 "[SELESAI]"
+    [[ -t 1 ]] && printf '%s' "$UI_SHOW"
 }
 instal
-echo ""
-history -c
+history -c 2>/dev/null || true
 rm -rf /root/menu
 rm -rf /root/*.zip
 rm -rf /root/*.sh
@@ -1903,10 +2359,18 @@ rm -rf /root/README.md
 if [[ -s /etc/xray/domain ]]; then
     cp -f /etc/xray/domain /root/domain 2>/dev/null || true
 fi
-secs_to_human "$(($(date +%s) - ${start}))"
-echo -e "${green} Script Successfull Installed"
-echo ""
-read -p "$( echo -e "Press ${YELLOW}[ ${NC}${YELLOW}Enter${NC} ${YELLOW}]${NC} For Reboot") "
+final_domain="$(cat /etc/xray/domain 2>/dev/null || echo "—")"
+total_elapsed="$(secs_to_human "$(($(date +%s) - ${start}))")"
+printf '\n'
+ui_status ok "${UI_WHITE}Instalasi PanelXray Selesai!${UI_R}"
+printf '    %sUser     :%s %s@%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "${username:-User}" "$UI_R"
+printf '    %sDomain   :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_CYAN" "$final_domain" "$UI_R"
+printf '    %sIP VPS   :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "${IP:-$ipsaya}" "$UI_R"
+printf '    %sDurasi   :%s %s%s%s\n' "$UI_GRAY" "$UI_R" "$UI_WHITE" "$total_elapsed" "$UI_R"
+printf '    %sLog File :%s %s%s%s\n\n' "$UI_GRAY" "$UI_R" "$UI_MUTED" "$INSTALL_LOG_FILE" "$UI_R"
+ui_rule 48 88
+printf '  %s❯%s Tekan %s[Enter]%s untuk reboot server... ' "$UI_ACC" "$UI_R" "$UI_YELLOW" "$UI_R"
+read -r _
 if [ -x /usr/local/sbin/panelxray-boot-guard ]; then
     /usr/local/sbin/panelxray-boot-guard >/dev/null 2>&1 || true
 fi
