@@ -1,5 +1,26 @@
 #!/bin/bash
 ### Color
+export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
+export NEEDRESTART_MODE=a
+export NEEDRESTART_SUSPEND=1
+export UCF_FORCE_CONFFOLD=1
+
+APT_NONINTERACTIVE_OPTS=(
+    -o Dpkg::Options::="--force-confdef"
+    -o Dpkg::Options::="--force-confold"
+    -o Dpkg::Use-Pty=0
+)
+
+apt_noninteractive() {
+    DEBIAN_FRONTEND=noninteractive \
+    DEBCONF_NONINTERACTIVE_SEEN=true \
+    NEEDRESTART_MODE=a \
+    NEEDRESTART_SUSPEND=1 \
+    UCF_FORCE_CONFFOLD=1 \
+    apt-get "${APT_NONINTERACTIVE_OPTS[@]}" "$@" </dev/null
+}
+
 OFFICIAL_UBUNTU24_REPOS_ONLY="${OFFICIAL_UBUNTU24_REPOS_ONLY:-1}"
 
 enforce_official_ubuntu24_repos() {
@@ -515,7 +536,7 @@ ui_run_bg_with_spinner() {
     local tmp_log pid i=0 rc=0 sub=""
     mkdir -p "$(dirname "$INSTALL_LOG_FILE")" 2>/dev/null || true
     tmp_log="$(mktemp /tmp/panelxray-prep.XXXXXX.log)"
-    ( "$@" ) >"$tmp_log" 2>&1 &
+    ( "$@" ) </dev/null >"$tmp_log" 2>&1 &
     pid=$!
     UI_ACTIVE_STEP_PID="$pid"
     if [[ -t 1 ]]; then
@@ -725,9 +746,7 @@ if ! ui_run_bg_with_spinner "Memperbarui indeks paket APT..." safe_apt_update; t
     ui_status err "Repositori APT bermasalah. Periksa /var/log/kyt-apt-sanitize.log"
     exit 1
 fi
-ui_run_bg_with_spinner "Mengupgrade sistem & memasang utilitas dasar (curl, wget, gawk)..." bash -c '
-    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && DEBIAN_FRONTEND=noninteractive apt-get install -y curl wget gawk
-' || true
+ui_run_bg_with_spinner "Memasang utilitas dasar (curl, wget, gawk)..." apt_noninteractive install -y --no-install-recommends curl wget gawk || true
 ui_status ok "Repositori & paket prasyarat siap"
 Green="\e[92;1m"
 RED="\033[31m"
@@ -888,7 +907,10 @@ run_install_step() {
 
     tmp_log="$(mktemp /tmp/panelxray-step.XXXXXX.log)"
     step_start="$(date +%s)"
-    ( "$fn" ) >"$tmp_log" 2>&1 &
+    (
+        export DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1 UCF_FORCE_CONFFOLD=1
+        "$fn"
+    ) </dev/null >"$tmp_log" 2>&1 &
     pid=$!
     UI_ACTIVE_STEP_PID="$pid"
 
@@ -971,19 +993,31 @@ chmod 644 /var/log/xray/access.log /var/log/xray/error.log 2>/dev/null || true
 
 # Change Environment System
 function first_setup(){
-    timedatectl set-timezone Asia/Jakarta
+    timedatectl set-timezone Asia/Jakarta >/dev/null 2>&1 || true
+    # Aktifkan swap 1G lebih awal pada VPS RAM <= 1.5GB agar apt/kompilasi tidak kehabisan memori
+    local mem_kb swap_kb
+    mem_kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+    swap_kb="$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+    if (( mem_kb > 0 && mem_kb <= 1572864 && swap_kb < 524288 )) && [[ ! -f /swapfile ]]; then
+        echo "● Menyiapkan swap awal 1G untuk VPS RAM kecil..."
+        fallocate -l 1G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
+        chmod 600 /swapfile
+        mkswap /swapfile >/dev/null 2>&1 || true
+        swapon /swapfile >/dev/null 2>&1 || true
+        grep -q '^/swapfile[[:space:]]' /etc/fstab || echo '/swapfile      swap swap   defaults    0 0' >> /etc/fstab
+    fi
     echo iptables-persistent iptables-persistent/autosave_v4 boolean true | debconf-set-selections
     echo iptables-persistent iptables-persistent/autosave_v6 boolean true | debconf-set-selections
+    echo msmtp msmtp/apparmor boolean true | debconf-set-selections
     print_success "Directory Xray"
     if [[ $(cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g') == "ubuntu" ]]; then
     echo "Setup Dependencies $(cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g')"
     safe_apt_update
-    apt-get install -y --no-install-recommends software-properties-common
-    apt-get install -y haproxy
+    apt_noninteractive install -y --no-install-recommends software-properties-common haproxy
 elif [[ $(cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g') == "debian" ]]; then
     echo "Setup Dependencies For OS Is $(cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g')"
     safe_apt_update
-    apt-get install -y haproxy
+    apt_noninteractive install -y --no-install-recommends haproxy
 else
     echo -e " Your OS Is Not Supported ($(cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g') )"
     exit 1
@@ -991,55 +1025,45 @@ fi
 }
 
 # GEO PROJECT
-clear
 function nginx_install() {
     # // Checking System
     if [[ $(cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g') == "ubuntu" ]]; then
         print_install "Setup nginx For OS Is $(cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g')"
-        # // sudo add-apt-repository ppa:nginx/stable -y 
-        sudo apt-get install nginx -y 
+        apt_noninteractive install -y --no-install-recommends nginx
     elif [[ $(cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g') == "debian" ]]; then
         print_success "Setup nginx For OS Is $(cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g')"
-        apt -y install nginx 
+        apt_noninteractive install -y --no-install-recommends nginx
     else
         echo -e " Your OS Is Not Supported ( ${YELLOW}$(cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g')${FONT} )"
-        # // exit 1
     fi
 }
 
 # Update and remove packages
 function base_package() {
-    clear
-    ########
     print_install "Menginstall Packet Yang Dibutuhkan"
     safe_apt_update
-    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
-    DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y
-    DEBIAN_FRONTEND=noninteractive apt-get install -y sudo debconf-utils zip unzip pwgen openssl netcat-openbsd socat cron bash-completion qrencode
-    sudo apt-get remove --purge exim4 ufw firewalld -y >/dev/null 2>&1 || true
-    sudo apt-get install -y --no-install-recommends software-properties-common
+    apt_noninteractive install -y --no-install-recommends sudo debconf-utils zip unzip pwgen openssl netcat-openbsd socat cron bash-completion qrencode
+    apt_noninteractive remove --purge -y exim4 ufw firewalld >/dev/null 2>&1 || true
     echo iptables-persistent iptables-persistent/autosave_v4 boolean true | debconf-set-selections
     echo iptables-persistent iptables-persistent/autosave_v6 boolean true | debconf-set-selections
-    DEBIAN_FRONTEND=noninteractive sudo apt-get install -y \
-        vnstat libnss3-dev libnspr4-dev pkg-config libpam0g-dev libcap-ng-dev libcap-ng-utils \
-        libselinux1-dev libcurl4-openssl-dev flex bison make libnss3-tools libevent-dev bc \
-        rsyslog dos2unix zlib1g-dev libssl-dev libsqlite3-dev sqlite3 sed dirmngr libxml-parser-perl \
-        build-essential gcc g++ python3 htop lsof tar wget curl gawk python3-pip libc6 util-linux \
+    echo msmtp msmtp/apparmor boolean true | debconf-set-selections
+    apt_noninteractive install -y --no-install-recommends \
+        vnstat bc rsyslog dos2unix zlib1g-dev libssl-dev libsqlite3-dev sqlite3 sed dirmngr \
+        build-essential gcc python3 python3-pip htop lsof tar wget curl gawk libc6 util-linux \
         msmtp-mta ca-certificates bsd-mailx iptables iptables-persistent netfilter-persistent \
         net-tools gnupg lsb-release cmake git screen xz-utils apt-transport-https dnsutils \
         chrony jq openvpn easy-rsa
     # Paket opsional diinstall terpisah agar tidak membatalkan instalasi paket inti di Ubuntu 24.04+
-    for opt_pkg in at tmux figlet speedtest-cli ruby p7zip-full; do
-        DEBIAN_FRONTEND=noninteractive sudo apt-get install -y "$opt_pkg" >/dev/null 2>&1 || true
+    for opt_pkg in at tmux figlet speedtest-cli p7zip-full; do
+        apt_noninteractive install -y --no-install-recommends "$opt_pkg" >/dev/null 2>&1 || true
     done
     systemctl enable --now chrony >/dev/null 2>&1 || systemctl enable --now chronyd >/dev/null 2>&1 || true
     chronyc makestep >/dev/null 2>&1 || true
     chronyc tracking -v >/dev/null 2>&1 || true
     systemctl enable --now atd >/dev/null 2>&1 || true
-    sudo apt-get clean all >/dev/null 2>&1 || true
-    sudo apt-get autoremove -y >/dev/null 2>&1 || true
+    apt_noninteractive clean >/dev/null 2>&1 || true
+    apt_noninteractive autoremove -y >/dev/null 2>&1 || true
     print_success "Packet Yang Dibutuhkan"
-    
 }
 
 function preflight_check(){
@@ -1830,7 +1854,7 @@ function ins_dropbear(){
 clear
 print_install "Menginstall Dropbear"
 # // Installing Dropbear
-apt-get install dropbear -y > /dev/null 2>&1
+apt_noninteractive install -y --no-install-recommends dropbear >/dev/null 2>&1
 wget -q -O /etc/default/dropbear "${REPO}limit/dropbear.conf"
 sed -i 's/\r$//' /etc/default/dropbear 2>/dev/null || true
 chmod 644 /etc/default/dropbear
@@ -1881,18 +1905,19 @@ function ins_backup(){
 clear
 print_install "Memasang Backup Server"
 #BackupOption
-apt install rclone -y
+apt_noninteractive install -y --no-install-recommends rclone
 printf "q\n" | rclone config
 wget -O /root/.config/rclone/rclone.conf "${REPO}limit/rclone.conf"
 #Install Wondershaper
 WS_TMP="$(mktemp -d /tmp/wondershaper.XXXXXX)"
 if git clone --depth 1 https://github.com/magnific0/wondershaper.git "$WS_TMP" >/dev/null 2>&1; then
-    (cd "$WS_TMP" && sudo make install >/dev/null 2>&1 || true)
+    (cd "$WS_TMP" && make install >/dev/null 2>&1 || true)
 fi
 rm -rf "$WS_TMP"
 cd /root
 echo > /home/limit
-apt install msmtp-mta ca-certificates bsd-mailx -y
+echo msmtp msmtp/apparmor boolean true | debconf-set-selections
+apt_noninteractive install -y --no-install-recommends msmtp-mta ca-certificates bsd-mailx
 if [[ ! -s /etc/msmtprc ]]; then
 cat >/etc/msmtprc <<'EOF'
 defaults
@@ -1959,7 +1984,7 @@ function ins_Fail2ban(){
 clear
 print_install "Menginstall Fail2ban"
 if ! dpkg -s fail2ban >/dev/null 2>&1; then
-    apt-get install -y fail2ban >/dev/null 2>&1 || apt install -y fail2ban >/dev/null 2>&1
+    apt_noninteractive install -y --no-install-recommends fail2ban >/dev/null 2>&1 || true
 fi
 systemctl daemon-reload >/dev/null 2>&1
 systemctl enable --now fail2ban >/dev/null 2>&1 || true
