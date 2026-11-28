@@ -175,7 +175,6 @@ safe_apt_update
 apt upgrade -y
 apt install -y curl
 apt install -y gawk
-apt install wondershaper -y
 Green="\e[92;1m"
 RED="\033[31m"
 YELLOW="\033[33m"
@@ -192,9 +191,9 @@ green='\e[0;32m'
 TIME=$(date '+%d %b %Y')
 ipsaya=$(wget -qO- ipinfo.io/ip)
 TIMES="10"
-CHATID="6617783693"
-KEY="6751589620:AAHwjP6dzZhuqeyUOdYFc6742Q1YUVF1EjM"
-URL="https://api.telegram.org/bot$KEY/sendMessage"
+CHATID="${INSTALL_NOTIFY_CHATID:-}"
+KEY="${INSTALL_NOTIFY_TOKEN:-}"
+URL="https://api.telegram.org/bot${KEY}/sendMessage"
 # ===================
 clear
   # // Exporint IP AddressInformation
@@ -221,7 +220,7 @@ SYS_ARCH=$(uname -m)
 if [[ "$SYS_ARCH" == "x86_64" ]] || [[ "$SYS_ARCH" == "aarch64" ]]; then
     echo -e "${OK} Your Architecture Is Supported ( ${green}${SYS_ARCH}${NC} )"
 else
-    echo -e "${EROR} Your Architecture Is Not Supported ( ${YELLOW}${SYS_ARCH}${NC} )"
+    echo -e "${ERROR} Your Architecture Is Not Supported ( ${YELLOW}${SYS_ARCH}${NC} )"
     exit 1
 fi
 
@@ -231,13 +230,13 @@ if [[ $( cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//
 elif [[ $( cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g' ) == "debian" ]]; then
     echo -e "${OK} Your OS Is Supported ( ${green}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${NC} )"
 else
-    echo -e "${EROR} Your OS Is Not Supported ( ${YELLOW}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${NC} )"
+    echo -e "${ERROR} Your OS Is Not Supported ( ${YELLOW}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${NC} )"
     exit 1
 fi
 
 # // IP Address Validating
 if [[ $IP == "" ]]; then
-    echo -e "${EROR} IP Address ( ${YELLOW}Not Detected${NC} )"
+    echo -e "${ERROR} IP Address ( ${YELLOW}Not Detected${NC} )"
 else
     echo -e "${OK} IP Address ( ${green}$IP${NC} )"
 fi
@@ -275,9 +274,9 @@ expx="${INSTALL_LOGIN_EXP:-$(cat /usr/bin/e 2>/dev/null || echo Lifetime)}"
 echo "$username" >/usr/bin/user
 echo "$expx" >/usr/bin/e
 # DETAIL ORDER
-username=$(cat /usr/bin/user)
-oid=$(cat /usr/bin/ver)
-exp=$(cat /usr/bin/e)
+username=$(cat /usr/bin/user 2>/dev/null || echo User)
+oid=$(cat /usr/bin/ver 2>/dev/null || echo "latest")
+exp=$(cat /usr/bin/e 2>/dev/null || echo Lifetime)
 clear
 # CERTIFICATE STATUS
 valid="$exp"
@@ -312,7 +311,7 @@ fi
 echo -e "\e[32mloading...\e[0m"
 clear
 # REPO    
-    REPO="https://raw.githubusercontent.com/dalifajr/panelxray/main"
+    REPO="https://raw.githubusercontent.com/dalifajr/panelxray/main/"
 
 ####
 start=$(date +%s)
@@ -381,10 +380,10 @@ print_install "Membuat direktori xray"
     curl -s ifconfig.me > /etc/xray/ipvps
     touch /etc/xray/domain
     mkdir -p /var/log/xray
-    chown www-data.www-data /var/log/xray
-    chmod +x /var/log/xray
-    touch /var/log/xray/access.log
-    touch /var/log/xray/error.log
+    touch /var/log/xray/access.log /var/log/xray/error.log
+    chown -R www-data:www-data /var/log/xray
+    chmod 755 /var/log/xray
+    chmod 644 /var/log/xray/access.log /var/log/xray/error.log
     mkdir -p /var/lib/kyt >/dev/null 2>&1
     # // Ram Information
     while IFS=":" read -r a b; do
@@ -447,29 +446,31 @@ function base_package() {
     clear
     ########
     print_install "Menginstall Packet Yang Dibutuhkan"
-    apt install zip pwgen openssl netcat-openbsd socat cron bash-completion qrencode -y
-    apt install figlet -y
     safe_apt_update
-    apt upgrade -y
-    apt dist-upgrade -y
-    systemctl enable chronyd
-    systemctl restart chronyd
-    systemctl enable chrony
-    systemctl restart chrony
-    chronyc sourcestats -v
-    chronyc tracking -v
-    apt install ntpdate -y
-    ntpdate pool.ntp.org
-    apt install sudo -y
-    sudo apt-get clean all
-    sudo apt-get autoremove -y
-    sudo apt-get install -y debconf-utils
-    sudo apt-get remove --purge exim4 -y
-    sudo apt-get remove --purge ufw firewalld -y
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
+    DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y
+    DEBIAN_FRONTEND=noninteractive apt-get install -y sudo debconf-utils zip unzip pwgen openssl netcat-openbsd socat cron bash-completion qrencode
+    sudo apt-get remove --purge exim4 ufw firewalld -y >/dev/null 2>&1 || true
     sudo apt-get install -y --no-install-recommends software-properties-common
     echo iptables-persistent iptables-persistent/autosave_v4 boolean true | debconf-set-selections
     echo iptables-persistent iptables-persistent/autosave_v6 boolean true | debconf-set-selections
-    sudo apt-get install -y speedtest-cli vnstat libnss3-dev libnspr4-dev pkg-config libpam0g-dev libcap-ng-dev libcap-ng-utils libselinux1-dev libcurl4-openssl-dev flex bison make libnss3-tools libevent-dev bc rsyslog dos2unix zlib1g-dev libssl-dev libsqlite3-dev sed dirmngr libxml-parser-perl build-essential gcc g++ python3 htop lsof tar wget curl gawk ruby zip unzip p7zip-full python3-pip libc6 util-linux build-essential msmtp-mta ca-certificates bsd-mailx iptables iptables-persistent netfilter-persistent net-tools openssl ca-certificates gnupg gnupg2 ca-certificates lsb-release gcc shc make cmake git screen socat xz-utils apt-transport-https dnsutils cron bash-completion ntpdate chrony jq openvpn easy-rsa netcat-openbsd
+    DEBIAN_FRONTEND=noninteractive sudo apt-get install -y \
+        vnstat libnss3-dev libnspr4-dev pkg-config libpam0g-dev libcap-ng-dev libcap-ng-utils \
+        libselinux1-dev libcurl4-openssl-dev flex bison make libnss3-tools libevent-dev bc \
+        rsyslog dos2unix zlib1g-dev libssl-dev libsqlite3-dev sqlite3 sed dirmngr libxml-parser-perl \
+        build-essential gcc g++ python3 htop lsof tar wget curl gawk python3-pip libc6 util-linux \
+        msmtp-mta ca-certificates bsd-mailx iptables iptables-persistent netfilter-persistent \
+        net-tools gnupg lsb-release cmake git screen xz-utils apt-transport-https dnsutils \
+        chrony jq openvpn easy-rsa
+    for opt_pkg in at tmux figlet speedtest-cli ruby p7zip-full; do
+        DEBIAN_FRONTEND=noninteractive sudo apt-get install -y "$opt_pkg" >/dev/null 2>&1 || true
+    done
+    systemctl enable --now chrony >/dev/null 2>&1 || systemctl enable --now chronyd >/dev/null 2>&1 || true
+    chronyc makestep >/dev/null 2>&1 || true
+    chronyc tracking -v >/dev/null 2>&1 || true
+    systemctl enable --now atd >/dev/null 2>&1 || true
+    sudo apt-get clean all >/dev/null 2>&1 || true
+    sudo apt-get autoremove -y >/dev/null 2>&1 || true
     print_success "Packet Yang Dibutuhkan"
     
 }
@@ -510,7 +511,7 @@ function preflight_check(){
 
     local pkg required_pkgs missing_pkgs
     required_pkgs=(
-        curl wget jq unzip tar cron nginx haproxy openvpn dropbear vnstat
+        curl wget jq unzip tar cron nginx haproxy openvpn dropbear vnstat sqlite3
         python3 python3-pip iptables-persistent netfilter-persistent netcat-openbsd gawk
     )
     missing_pkgs=()
@@ -544,9 +545,15 @@ echo ""
 if [[ $host == "1" ]]; then
 echo -e "   \e[1;32mPlease Enter Your Subdomain $NC"
 read -p "   Subdomain: " host1
+host1="$(printf '%s' "$host1" | tr -d '\r\n ')"
+if [[ -z "$host1" ]]; then
+    fallback_ip="$(curl -fsS --max-time 8 https://ipv4.icanhazip.com 2>/dev/null || hostname -I | awk '{print $1}')"
+    host1="${fallback_ip}.sslip.io"
+fi
+mkdir -p /var/lib/kyt /etc/xray
 echo "IP=" >> /var/lib/kyt/ipvps.conf
-echo $host1 > /etc/xray/domain
-echo $host1 > /root/domain
+echo "$host1" > /etc/xray/domain
+echo "$host1" > /root/domain
 echo ""
 elif [[ $host == "2" ]]; then
 # Install Cloudflare DNS subdomain (transparan & lintas-arsitektur)
@@ -566,17 +573,23 @@ echo "$auto_domain" > /etc/xray/domain
 echo "$auto_domain" > /root/domain
 clear
 fi
+if [[ ! -s /etc/xray/domain && -s /root/domain ]]; then
+    cp -f /root/domain /etc/xray/domain
+elif [[ -s /etc/xray/domain && ! -s /root/domain ]]; then
+    cp -f /etc/xray/domain /root/domain
+fi
 }
 
 clear
 # // GANTI PASSWORD DEFAULT
 restart_system() {
+    [[ -n "${KEY:-}" && -n "${CHATID:-}" ]] || return 0
     USRSC=$(cat /usr/bin/user 2>/dev/null || echo User)
     EXPSC=$(cat /usr/bin/e 2>/dev/null || echo Lifetime)
     TIMEZONE=$(printf '%(%H:%M:%S)T')
     TEXT="
 <code>────────────────────</code>
-<b>⚡AUTOSCRIPT PREMIUM⚡</b>
+<b>⚡PANELXRAY INSTALLED⚡</b>
 <code>────────────────────</code>
 <code>ID     : </code><code>$USRSC</code>
 <code>Domain : </code><code>$domain</code>
@@ -584,10 +597,8 @@ restart_system() {
 <code>Time   : </code><code>$TIMEZONE</code>
 <code>Ip vps : </code><code>$ipsaya</code>
 <code>Exp Sc : </code><code>$EXPSC</code>
-<code>────────────────────</code>
-<i>Automatic Notification from Github</i>
-"'&reply_markup={"inline_keyboard":[[{"text":"ᴏʀᴅᴇʀ🐳","url":"https://t.me/Renzy_Store"},{"text":"ɪɴꜱᴛᴀʟʟ🐬","url":"https://t.me/channel_fightertunnell/25"}]]}'
-    curl -s --max-time $TIMES -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
+<code>────────────────────</code>"
+    curl -s --max-time "${TIMES:-10}" -d "chat_id=${CHATID}&disable_web_page_preview=1&text=${TEXT}&parse_mode=html" "$URL" >/dev/null 2>&1 || true
 }
 clear
 # Pasang SSL
@@ -756,10 +767,14 @@ rm -rf /etc/vmess/.vmess.db
     mkdir -p /etc/kyt/limit/vmess/ip
     mkdir -p /etc/kyt/limit/vless/ip
     mkdir -p /etc/kyt/limit/trojan/ip
+    mkdir -p /etc/kyt/limit/shadowsocks/ip
     mkdir -p /etc/kyt/limit/ssh/ip
+    mkdir -p /etc/kyt/limit/.state
+    mkdir -p /etc/kyt/suspended
     mkdir -p /etc/limit/vmess
     mkdir -p /etc/limit/vless
     mkdir -p /etc/limit/trojan
+    mkdir -p /etc/limit/shadowsocks
     mkdir -p /etc/limit/ssh
     chmod +x /var/log/xray
     touch /etc/xray/domain
@@ -783,60 +798,71 @@ rm -rf /etc/vmess/.vmess.db
 #Instal Xray
 function install_xray() {
 clear
-    print_install "Core Xray 1.8.1 Latest Version"
-    # install xray
-    #echo -e "[ ${green}INFO$NC ] Downloading & Installing xray core"
-    domainSock_dir="/run/xray";! [ -d $domainSock_dir ] && mkdir  $domainSock_dir
-    chown www-data.www-data $domainSock_dir
-    
-    # / / Ambil Xray Core Version Terbaru (tahan rate-limit GitHub API + fallback direct release zip)
-    mkdir -p /var/log/xray /run/xray /usr/local/share/xray
+    print_install "Core Xray Latest Version"
+    # / / Siapkan direktori runtime, log, dan geodata dengan ownership yang valid (titik dua, bukan titik)
+    domainSock_dir="/run/xray"
+    mkdir -p "$domainSock_dir" /var/log/xray /usr/local/share/xray
     touch /var/log/xray/access.log /var/log/xray/error.log
-    chown -R www-data:www-data /var/log/xray /run/xray 2>/dev/null || true
-    chmod 755 /var/log/xray 2>/dev/null || true
+    chown -R www-data:www-data "$domainSock_dir" /var/log/xray 2>/dev/null || true
+    chmod 755 "$domainSock_dir" /var/log/xray /usr/local/share/xray 2>/dev/null || true
     chmod 644 /var/log/xray/access.log /var/log/xray/error.log 2>/dev/null || true
 
-    latest_version="$(curl -fsSL --max-time 15 https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null | grep -m1 '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/' || true)"
-    if [[ -n "$latest_version" ]]; then
-        bash -c "$(curl -fsSL --max-time 30 https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install -u www-data --version "$latest_version" || true
-    else
-        bash -c "$(curl -fsSL --max-time 30 https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install -u www-data || true
-    fi
-
-    if [[ ! -x /usr/local/bin/xray ]]; then
-        XARCH="64"
-        case "$(uname -m)" in
-            aarch64|arm64) XARCH="arm64-v8a" ;;
-            armv7l) XARCH="arm32-v7a" ;;
-        esac
-        XRAY_TMP="$(mktemp -d /tmp/xray-dl.XXXXXX)"
-        if curl -fsSL --max-time 120 -o "${XRAY_TMP}/xray.zip" "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-${XARCH}.zip"; then
-            unzip -oq "${XRAY_TMP}/xray.zip" -d "${XRAY_TMP}/out" || true
-            if [[ -f "${XRAY_TMP}/out/xray" ]]; then
-                install -m 0755 "${XRAY_TMP}/out/xray" /usr/local/bin/xray
-            fi
-            [[ -s "${XRAY_TMP}/out/geosite.dat" ]] && cp -f "${XRAY_TMP}/out/geosite.dat" /usr/local/share/xray/geosite.dat
-            [[ -s "${XRAY_TMP}/out/geoip.dat" ]] && cp -f "${XRAY_TMP}/out/geoip.dat" /usr/local/share/xray/geoip.dat
+    # / / Metode utama: unduh langsung rilis resmi Xray-core zip (bebas rate-limit GitHub API & bebas bug argumen install-release.sh)
+    XARCH="64"
+    case "$(uname -m)" in
+        aarch64|arm64) XARCH="arm64-v8a" ;;
+        armv7l) XARCH="arm32-v7a" ;;
+    esac
+    XRAY_TMP="$(mktemp -d /tmp/xray-dl.XXXXXX)"
+    if curl -fsSL --max-time 120 -o "${XRAY_TMP}/xray.zip" "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-${XARCH}.zip"; then
+        unzip -oq "${XRAY_TMP}/xray.zip" -d "${XRAY_TMP}/out" || true
+        if [[ -f "${XRAY_TMP}/out/xray" ]]; then
+            install -m 0755 "${XRAY_TMP}/out/xray" /usr/local/bin/xray
         fi
-        rm -rf "$XRAY_TMP"
+        [[ -s "${XRAY_TMP}/out/geosite.dat" ]] && install -m 0644 "${XRAY_TMP}/out/geosite.dat" /usr/local/share/xray/geosite.dat
+        [[ -s "${XRAY_TMP}/out/geoip.dat" ]] && install -m 0644 "${XRAY_TMP}/out/geoip.dat" /usr/local/share/xray/geoip.dat
+    fi
+    rm -rf "$XRAY_TMP"
+
+    # / / Fallback ke Xray-install script (dijalankan dari file sementara tanpa '@' agar tidak muncul '@: unknown option -- -')
+    if [[ ! -x /usr/local/bin/xray ]]; then
+        XRAY_INST_TMP="$(mktemp /tmp/xray-install.XXXXXX.sh)"
+        if curl -fsSL --max-time 30 -o "$XRAY_INST_TMP" "https://github.com/XTLS/Xray-install/raw/main/install-release.sh" && [[ -s "$XRAY_INST_TMP" ]]; then
+            bash "$XRAY_INST_TMP" install -u www-data || true
+        fi
+        rm -f "$XRAY_INST_TMP"
     fi
 
     if [[ ! -s /usr/local/share/xray/geosite.dat ]]; then
-        curl -fsSL --max-time 60 -o /tmp/geosite.dat.tmp "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" && [[ -s /tmp/geosite.dat.tmp ]] && mv -f /tmp/geosite.dat.tmp /usr/local/share/xray/geosite.dat || rm -f /tmp/geosite.dat.tmp
+        curl -fsSL --max-time 60 -o /tmp/geosite.dat.tmp "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" && [[ -s /tmp/geosite.dat.tmp ]] && install -m 0644 /tmp/geosite.dat.tmp /usr/local/share/xray/geosite.dat || true
+        rm -f /tmp/geosite.dat.tmp
     fi
     if [[ ! -s /usr/local/share/xray/geoip.dat ]]; then
-        curl -fsSL --max-time 60 -o /tmp/geoip.dat.tmp "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" && [[ -s /tmp/geoip.dat.tmp ]] && mv -f /tmp/geoip.dat.tmp /usr/local/share/xray/geoip.dat || rm -f /tmp/geoip.dat.tmp
+        curl -fsSL --max-time 60 -o /tmp/geoip.dat.tmp "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" && [[ -s /tmp/geoip.dat.tmp ]] && install -m 0644 /tmp/geoip.dat.tmp /usr/local/share/xray/geoip.dat || true
+        rm -f /tmp/geoip.dat.tmp
     fi
+    chmod 644 /usr/local/share/xray/geosite.dat /usr/local/share/xray/geoip.dat 2>/dev/null || true
     chown -R www-data:www-data /var/log/xray /run/xray 2>/dev/null || true
  
     # // Ambil Config Server
     wget -O /etc/xray/config.json "${REPO}limit/config.json" >/dev/null 2>&1
-    #wget -O /usr/local/bin/xray "${REPO}xray/xray.linux.64bit" >/dev/null 2>&1
+    sed -i 's/\r$//' /etc/xray/config.json 2>/dev/null || true
+    # Guard compatibility: strip sockopt.trustedXForwardedFor only if installed Xray build rejects it
+    if command -v /usr/local/bin/xray >/dev/null 2>&1; then
+        if ! XRAY_LOCATION_ASSET=/usr/local/share/xray /usr/local/bin/xray run -test -config /etc/xray/config.json >/dev/null 2>&1; then
+            python3 -c '
+import re
+p = "/etc/xray/config.json"
+txt = open(p, "r", encoding="utf-8", errors="ignore").read()
+txt = re.sub(r",\s*\"sockopt\"\s*:\s*\{\s*\"trustedXForwardedFor\"\s*:\s*\[[^\]]*\]\s*\}", "", txt, flags=re.S)
+open(p, "w", encoding="utf-8").write(txt)
+' 2>/dev/null || true
+        fi
+    fi
     wget -O /etc/systemd/system/runn.service "${REPO}limit/runn.service" >/dev/null 2>&1
-    #chmod +x /usr/local/bin/xray
-    domain=$(cat /etc/xray/domain)
-    IPVS=$(cat /etc/xray/ipvps)
-    print_success "Core Xray 1.8.1 Latest Version"
+    domain=$(cat /etc/xray/domain 2>/dev/null || echo localhost)
+    IPVS=$(cat /etc/xray/ipvps 2>/dev/null || true)
+    print_success "Core Xray Latest Version"
     
     # Settings UP Nginix Server
     clear
@@ -845,15 +871,19 @@ clear
     print_install "Memasang Konfigurasi Packet"
     wget -O /etc/haproxy/haproxy.cfg "${REPO}limit/haproxy.cfg" >/dev/null 2>&1
     wget -O /etc/nginx/conf.d/xray.conf "${REPO}limit/xray.conf" >/dev/null 2>&1
+    sed -i 's/\r$//' /etc/haproxy/haproxy.cfg /etc/nginx/conf.d/xray.conf 2>/dev/null || true
     sed -i "s/xxx/${domain}/g" /etc/haproxy/haproxy.cfg
     sed -i "s/xxx/${domain}/g" /etc/nginx/conf.d/xray.conf
-    curl ${REPO}limit/nginx.conf > /etc/nginx/nginx.conf
+    curl -fsSL "${REPO}limit/nginx.conf" > /etc/nginx/nginx.conf
+    sed -i 's/\r$//' /etc/nginx/nginx.conf 2>/dev/null || true
     validate_nginx_config
 
     mkdir -p /etc/haproxy/certs
     if [[ -f /etc/xray/xray.crt && -f /etc/xray/xray.key ]]; then
         cat /etc/xray/xray.crt /etc/xray/xray.key | tee /etc/haproxy/hap.pem >/dev/null
         cp -f /etc/haproxy/hap.pem /etc/haproxy/certs/default.pem 2>/dev/null || true
+        chmod 640 /etc/haproxy/hap.pem /etc/haproxy/certs/default.pem 2>/dev/null || true
+        chown root:haproxy /etc/haproxy/hap.pem /etc/haproxy/certs/default.pem 2>/dev/null || chmod 644 /etc/haproxy/hap.pem /etc/haproxy/certs/default.pem 2>/dev/null || true
     fi
 
     if [[ ! -s /etc/haproxy/hap.pem ]]; then
@@ -865,18 +895,19 @@ clear
     validate_haproxy_config
 
     # > Set Permission
-    chmod +x /etc/systemd/system/runn.service
+    chmod 644 /etc/systemd/system/runn.service 2>/dev/null || true
 
     # > Create Service
     rm -rf /etc/systemd/system/xray.service.d
     cat >/etc/systemd/system/xray.service <<EOF
 [Unit]
 Description=Xray Service
-Documentation=https://github.com
+Documentation=https://github.com/XTLS/Xray-core
 After=network.target nss-lookup.target
 
 [Service]
 User=www-data
+Environment=XRAY_LOCATION_ASSET=/usr/local/share/xray
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
@@ -902,7 +933,8 @@ validate_haproxy_config() {
 
     if [[ ! -s /etc/haproxy/haproxy.cfg ]]; then
         echo "[$(date '+%Y-%m-%d %H:%M:%S')] haproxy.cfg missing, writing fallback config" >>"$log_file"
-        cat >/etc/haproxy/haproxy.cfg <<EOF
+        if [[ -s /etc/haproxy/hap.pem ]]; then
+            cat >/etc/haproxy/haproxy.cfg <<EOF
 global
     log /dev/log local0
     log /dev/log local1 notice
@@ -915,34 +947,19 @@ defaults
     timeout client 50s
     timeout server 50s
 
-frontend panelxray_tcp
-    bind *:443
-    default_backend panelxray_backend
+frontend panelxray_tls
+    bind *:443 ssl crt /etc/haproxy/hap.pem alpn h2,http/1.1
+    acl is_grpc ssl_fc_alpn -i h2
+    use_backend panelxray_grpc if is_grpc
+    default_backend panelxray_ws
 
-backend panelxray_backend
-    server local 127.0.0.1:1010 check
+backend panelxray_ws
+    server local_ws 127.0.0.1:1010 send-proxy check
+
+backend panelxray_grpc
+    server local_grpc 127.0.0.1:1013 send-proxy check
 EOF
-    fi
-
-    # HAProxy 3.x removed bind-process; strip it if present for compatibility.
-    sed -i -E '/^[[:space:]]*bind-process[[:space:]]+/d' /etc/haproxy/haproxy.cfg 2>/dev/null || true
-
-    if ! haproxy -c -f /etc/haproxy/haproxy.cfg >>"$log_file" 2>&1; then
-        backup_file="/etc/haproxy/haproxy.cfg.broken.$(date +%s)"
-        cp -f /etc/haproxy/haproxy.cfg "$backup_file"
-        echo "[$(date '+%Y-%m-%d %H:%M:%S')] invalid haproxy.cfg, backup: $backup_file" >>"$log_file"
-
-        wget -qO /etc/haproxy/haproxy.cfg "${REPO}limit/haproxy.cfg" || true
-        sed -i "s/xxx/${domain}/g" /etc/haproxy/haproxy.cfg 2>/dev/null || true
-        sed -i -E '/^[[:space:]]*bind-process[[:space:]]+/d' /etc/haproxy/haproxy.cfg 2>/dev/null || true
-
-        if [[ ! -s /etc/haproxy/hap.pem ]]; then
-            sed -i '/haproxy-https accept-proxy ssl crt \/etc\/haproxy\/hap.pem/d' /etc/haproxy/haproxy.cfg
-            sed -i '/loopback-for-https abns@haproxy-https/d' /etc/haproxy/haproxy.cfg
-        fi
-
-        if ! haproxy -c -f /etc/haproxy/haproxy.cfg >>"$log_file" 2>&1; then
-            echo "[$(date '+%Y-%m-%d %H:%M:%S')] template still invalid, applying minimal safe config" >>"$log_file"
+        else
             cat >/etc/haproxy/haproxy.cfg <<EOF
 global
     log /dev/log local0
@@ -965,178 +982,162 @@ backend panelxray_backend
 EOF
         fi
     fi
+
+    # HAProxy 3.x removed bind-process; strip it if present for compatibility.
+    sed -i -E '/^[[:space:]]*bind-process[[:space:]]+/d' /etc/haproxy/haproxy.cfg 2>/dev/null || true
+    sed -i -E 's/[[:space:]]+tfo([[:space:]]|$)/ /g' /etc/haproxy/haproxy.cfg 2>/dev/null || true
+    sed -i -E '/^[[:space:]]*bind[[:space:]]+\*:109([[:space:]]|$)/d' /etc/haproxy/haproxy.cfg 2>/dev/null || true
+    sed -i -E '/^[[:space:]]*bind[[:space:]]+\*:143([[:space:]]|$)/d' /etc/haproxy/haproxy.cfg 2>/dev/null || true
+
+    if ! haproxy -c -f /etc/haproxy/haproxy.cfg >>"$log_file" 2>&1; then
+        backup_file="/etc/haproxy/haproxy.cfg.broken.$(date +%s)"
+        cp -f /etc/haproxy/haproxy.cfg "$backup_file"
+        echo "[$(date '+%Y-%m-%d %H:%M:%S')] invalid haproxy.cfg, backup: $backup_file" >>"$log_file"
+
+        wget -qO /etc/haproxy/haproxy.cfg "${REPO}limit/haproxy.cfg" || true
+        sed -i 's/\r$//' /etc/haproxy/haproxy.cfg 2>/dev/null || true
+        sed -i "s/xxx/${domain}/g" /etc/haproxy/haproxy.cfg 2>/dev/null || true
+        sed -i -E '/^[[:space:]]*bind-process[[:space:]]+/d' /etc/haproxy/haproxy.cfg 2>/dev/null || true
+        sed -i -E 's/[[:space:]]+tfo([[:space:]]|$)/ /g' /etc/haproxy/haproxy.cfg 2>/dev/null || true
+        sed -i -E '/^[[:space:]]*bind[[:space:]]+\*:109([[:space:]]|$)/d' /etc/haproxy/haproxy.cfg 2>/dev/null || true
+        sed -i -E '/^[[:space:]]*bind[[:space:]]+\*:143([[:space:]]|$)/d' /etc/haproxy/haproxy.cfg 2>/dev/null || true
+
+        if [[ ! -s /etc/haproxy/hap.pem ]]; then
+            sed -i '/haproxy-https accept-proxy ssl crt \/etc\/haproxy\/hap.pem/d' /etc/haproxy/haproxy.cfg
+            sed -i '/loopback-for-https abns@haproxy-https/d' /etc/haproxy/haproxy.cfg
+        fi
+
+        if ! haproxy -c -f /etc/haproxy/haproxy.cfg >>"$log_file" 2>&1; then
+            echo "[$(date '+%Y-%m-%d %H:%M:%S')] template still invalid, applying minimal safe config" >>"$log_file"
+            if [[ -s /etc/haproxy/hap.pem ]]; then
+                cat >/etc/haproxy/haproxy.cfg <<EOF
+global
+    log /dev/log local0
+    log /dev/log local1 notice
+    daemon
+
+defaults
+    log global
+    mode tcp
+    timeout connect 5s
+    timeout client 50s
+    timeout server 50s
+
+frontend panelxray_tls
+    bind *:443 ssl crt /etc/haproxy/hap.pem alpn h2,http/1.1
+    acl is_grpc ssl_fc_alpn -i h2
+    use_backend panelxray_grpc if is_grpc
+    default_backend panelxray_ws
+
+backend panelxray_ws
+    server local_ws 127.0.0.1:1010 send-proxy check
+
+backend panelxray_grpc
+    server local_grpc 127.0.0.1:1013 send-proxy check
+EOF
+            else
+                cat >/etc/haproxy/haproxy.cfg <<EOF
+global
+    log /dev/log local0
+    log /dev/log local1 notice
+    daemon
+
+defaults
+    log global
+    mode tcp
+    timeout connect 5s
+    timeout client 50s
+    timeout server 50s
+
+frontend panelxray_tcp
+    bind *:443
+    default_backend panelxray_backend
+
+backend panelxray_backend
+    server local 127.0.0.1:1010 check
+EOF
+            fi
+        fi
+    fi
 }
 
 function ssh(){
 clear
 print_install "Memasang Password SSH"
     wget -O /etc/pam.d/common-password "${REPO}limit/password"
-chmod +x /etc/pam.d/common-password
+    sed -i 's/\r$//' /etc/pam.d/common-password 2>/dev/null || true
+    chmod 644 /etc/pam.d/common-password
 
-    DEBIAN_FRONTEND=noninteractive dpkg-reconfigure keyboard-configuration
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/altgr select The default for the keyboard layout"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/compose select No compose key"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/ctrl_alt_bksp boolean false"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/layoutcode string de"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/layout select English"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/modelcode string pc105"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/model select Generic 105-key (Intl) PC"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/optionscode string "
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/store_defaults_in_debconf_db boolean true"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/switch select No temporary switch"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/toggle select No toggling"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/unsupported_config_layout boolean true"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/unsupported_config_options boolean true"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/unsupported_layout boolean true"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/unsupported_options boolean true"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/variantcode string "
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/variant select English"
-    debconf-set-selections <<<"keyboard-configuration keyboard-configuration/xkb-keymap select "
+    if dpkg -s keyboard-configuration >/dev/null 2>&1; then
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/altgr select The default for the keyboard layout"
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/compose select No compose key"
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/ctrl_alt_bksp boolean false"
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/layoutcode string us"
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/layout select English (US)"
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/modelcode string pc105"
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/model select Generic 105-key PC"
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/optionscode string "
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/store_defaults_in_debconf_db boolean true"
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/switch select No temporary switch"
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/toggle select No toggling"
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/variantcode string "
+        debconf-set-selections <<<"keyboard-configuration keyboard-configuration/variant select English (US)"
+        DEBIAN_FRONTEND=noninteractive dpkg-reconfigure -f noninteractive keyboard-configuration >/dev/null 2>&1 || true
+    fi
 
 # go to root
 cd
 
-# Edit file /etc/systemd/system/rc-local.service
-cat > /etc/systemd/system/rc-local.service <<-END
-[Unit]
-Description=/etc/rc.local
-ConditionPathExists=/etc/rc.local
-[Service]
-Type=forking
-ExecStart=/etc/rc.local start
-TimeoutSec=0
-StandardOutput=tty
-RemainAfterExit=yes
-SysVStartPriority=99
-[Install]
-WantedBy=multi-user.target
-END
-
-# nano /etc/rc.local
-cat > /etc/rc.local <<-END
-#!/bin/sh -e
-# rc.local
-# By default this script does nothing.
-exit 0
-END
-
-# Ubah izin akses
-chmod +x /etc/rc.local
-
-# enable rc local
-systemctl enable rc-local
-systemctl start rc-local.service
-
-# disable ipv6
-echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6
-sed -i '$ i\echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6' /etc/rc.local
-
-#update
 # set time GMT +7
 ln -fs /usr/share/zoneinfo/Asia/Jakarta /etc/localtime
 
 # set locale
-sed -i 's/AcceptEnv/#AcceptEnv/g' /etc/ssh/sshd_config
+sed -i 's/^AcceptEnv/#AcceptEnv/g' /etc/ssh/sshd_config 2>/dev/null || true
 print_success "Password SSH"
 }
 
 function udp_mini(){
 clear
-print_install "Memasang Service Limit Quota"
-wget raw.githubusercontent.com/arifkenza09/vip/main/limit/limit.sh && chmod +x limit.sh && ./limit.sh
+print_install "Memasang Service Limit IP"
+# Disable any legacy conflicting /etc/xray/limit.* daemons (do NOT pull external repo scripts)
+for legacy_svc in limitvmess limitvless limittrojan limitshadowsocks; do
+    systemctl disable --now "$legacy_svc" >/dev/null 2>&1 || true
+done
 
 cd
 wget -q -O /usr/bin/limit-ip "${REPO}limit/limit-ip"
 chmod +x /usr/bin/limit-ip
-cd /usr/bin
-sed -i 's/\r//' limit-ip
+sed -i 's/\r$//' /usr/bin/limit-ip
 cd
 clear
 #SERVICE LIMIT ALL IP
-cat >/etc/systemd/system/vmip.service << EOF
+for pair in "vmip:VMESS" "vlip:VLESS" "trip:TROJAN" "ssip:SHADOWSOCKS" "sship:SSH"; do
+    svc="${pair%%:*}"
+    desc="${pair#*:}"
+    cat >"/etc/systemd/system/${svc}.service" << EOF
 [Unit]
-Description=My
-After=network.target
+Description=VPN IP Limit Monitor (${desc})
+After=network-online.target xray.service
 
 [Service]
+Type=simple
+User=root
+Nice=15
+IOSchedulingClass=idle
 WorkingDirectory=/root
-ExecStart=/usr/bin/limit-ip vmip
+ExecStart=/usr/bin/limit-ip ${svc}
 Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
 EOF
+done
 systemctl daemon-reload
-systemctl restart vmip
-systemctl enable vmip
-
-cat >/etc/systemd/system/vlip.service << EOF
-[Unit]
-Description=My
-After=network.target
-
-[Service]
-WorkingDirectory=/root
-ExecStart=/usr/bin/limit-ip vlip
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
-systemctl restart vlip
-systemctl enable vlip
-
-cat >/etc/systemd/system/trip.service << EOF
-[Unit]
-Description=My
-After=network.target
-
-[Service]
-WorkingDirectory=/root
-ExecStart=/usr/bin/limit-ip trip
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
-systemctl restart trip
-systemctl enable trip
-
-cat >/etc/systemd/system/ssip.service << EOF
-[Unit]
-Description=My
-After=network.target
-
-[Service]
-WorkingDirectory=/root
-ExecStart=/usr/bin/limit-ip ssip
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
-systemctl restart ssip
-systemctl enable ssip
-
-cat >/etc/systemd/system/sship.service << EOF
-[Unit]
-Description=My
-After=network.target
-
-[Service]
-WorkingDirectory=/root
-ExecStart=/usr/bin/limit-ip sship
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
-systemctl restart sship
-systemctl enable sship
+for svc in vmip vlip trip ssip sship; do
+    systemctl enable "$svc" >/dev/null 2>&1 || true
+    systemctl restart "$svc" >/dev/null 2>&1 || true
+done
 #SERVICE LIMIT QUOTA
 
 #SERVICE VMESS
@@ -1181,9 +1182,10 @@ print_success "Limit Quota Service"
 
 function ssh_slow(){
 clear
-# // Installing UDP Mini
+# // Installing SlowDNS
 print_install "Memasang modul SlowDNS Server"
     wget -q -O /tmp/nameserver "${REPO}limit/nameserver" >/dev/null 2>&1
+    sed -i 's/\r$//' /tmp/nameserver 2>/dev/null || true
     chmod +x /tmp/nameserver
     bash /tmp/nameserver | tee /root/install.log
  print_success "SlowDNS"
@@ -1194,7 +1196,8 @@ function ins_SSHD(){
 clear
 print_install "Memasang SSHD"
 wget -q -O /etc/ssh/sshd_config "${REPO}limit/sshd" >/dev/null 2>&1
-chmod 700 /etc/ssh/sshd_config
+sed -i 's/\r$//' /etc/ssh/sshd_config 2>/dev/null || true
+chmod 600 /etc/ssh/sshd_config
 # keep SSHD on port 22 only, port 143 is reserved for dropbear
 sed -i '/^Port 143$/d' /etc/ssh/sshd_config
 grep -q '^Port 22$' /etc/ssh/sshd_config || echo 'Port 22' >> /etc/ssh/sshd_config
@@ -1266,8 +1269,8 @@ ensure_dropbear_legacy_runtime() {
             if [[ -d "$src_dir" ]]; then
                 (
                     cd "$src_dir" || exit 0
-                    ./configure --prefix=/usr --sysconfdir=/etc/dropbear >/dev/null 2>&1 || exit 0
-                    make PROGRAMS="dropbear dbclient dropbearkey dropbearconvert scp" >/dev/null 2>&1 || exit 0
+                    CFLAGS="-O2 -Wno-implicit-function-declaration -Wno-incompatible-pointer-types" ./configure --prefix=/usr --sysconfdir=/etc/dropbear >/dev/null 2>&1 || exit 0
+                    make -j"$(nproc)" PROGRAMS="dropbear dbclient dropbearkey dropbearconvert scp" >/dev/null 2>&1 || exit 0
                     install -m 0755 dropbear /usr/sbin/dropbear >/dev/null 2>&1 || true
                     install -m 0755 dropbearkey /usr/bin/dropbearkey >/dev/null 2>&1 || true
                     install -m 0755 dbclient /usr/bin/dbclient >/dev/null 2>&1 || true
@@ -1287,14 +1290,18 @@ ensure_dropbear_legacy_runtime() {
 }
 
 ensure_dropbear_port_override() {
+    local banner_arg=""
     ensure_dropbear_legacy_runtime
+    if [[ -s /etc/kyt.txt ]]; then
+        banner_arg="-b /etc/kyt.txt"
+    fi
     mkdir -p /etc/systemd/system/dropbear.service.d
-    cat >/etc/systemd/system/dropbear.service.d/override.conf <<'EOF'
+    cat >/etc/systemd/system/dropbear.service.d/override.conf <<EOF
 [Service]
 Environment=DROPBEAR_PORT=143
-Environment=DROPBEAR_EXTRA_ARGS=-p 109 -r /etc/dropbear/dropbear_rsa_host_key
+Environment=DROPBEAR_EXTRA_ARGS=-p 109 -r /etc/dropbear/dropbear_rsa_host_key ${banner_arg}
 ExecStart=
-ExecStart=/usr/sbin/dropbear -E -F -r /etc/dropbear/dropbear_rsa_host_key -p 143 -p 109
+ExecStart=/usr/sbin/dropbear -E -F -r /etc/dropbear/dropbear_rsa_host_key ${banner_arg} -p 143 -p 109
 EOF
     systemctl daemon-reload >/dev/null 2>&1 || true
 }
@@ -1306,7 +1313,8 @@ print_install "Menginstall Dropbear"
 # // Installing Dropbear
 apt-get install dropbear -y > /dev/null 2>&1
 wget -q -O /etc/default/dropbear "${REPO}limit/dropbear.conf"
-chmod +x /etc/default/dropbear
+sed -i 's/\r$//' /etc/default/dropbear 2>/dev/null || true
+chmod 644 /etc/default/dropbear
 sed -i 's/^DROPBEAR_PORT=.*/DROPBEAR_PORT=143/' /etc/default/dropbear
 sed -i 's|^DROPBEAR_EXTRA_ARGS=.*|DROPBEAR_EXTRA_ARGS="-p 109 -r /etc/dropbear/dropbear_rsa_host_key"|' /etc/default/dropbear
 grep -q '^DROPBEAR_EXTRA_ARGS=' /etc/default/dropbear || echo 'DROPBEAR_EXTRA_ARGS="-p 109 -r /etc/dropbear/dropbear_rsa_host_key"' >> /etc/default/dropbear
@@ -1320,23 +1328,18 @@ clear
 function ins_vnstat(){
 clear
 print_install "Menginstall Vnstat"
-# setting vnstat
-apt -y install vnstat > /dev/null 2>&1
-/etc/init.d/vnstat restart
-apt -y install libsqlite3-dev > /dev/null 2>&1
-wget https://humdi.net/vnstat/vnstat-2.6.tar.gz
-tar zxvf vnstat-2.6.tar.gz
-cd vnstat-2.6
-./configure --prefix=/usr --sysconfdir=/etc && make && make install
-cd
-vnstat -u -i $NET
-sed -i 's/Interface "'""eth0""'"/Interface "'""$NET""'"/g' /etc/vnstat.conf
-chown vnstat:vnstat /var/lib/vnstat -R
-systemctl enable vnstat
-/etc/init.d/vnstat restart
-/etc/init.d/vnstat status
-rm -f /root/vnstat-2.6.tar.gz
-rm -rf /root/vnstat-2.6
+# Use official distro vnstat package (flag -u was removed in vnStat 2.x)
+apt-get install -y vnstat >/dev/null 2>&1 || apt -y install vnstat >/dev/null 2>&1
+if [[ -f /etc/vnstat.conf && -n "${NET:-}" ]]; then
+    sed -i "s/^;*Interface .*/Interface \"${NET}\"/" /etc/vnstat.conf 2>/dev/null || true
+fi
+mkdir -p /var/lib/vnstat
+chown -R vnstat:vnstat /var/lib/vnstat 2>/dev/null || true
+systemctl enable vnstat >/dev/null 2>&1 || true
+systemctl restart vnstat >/dev/null 2>&1 || /etc/init.d/vnstat restart >/dev/null 2>&1 || true
+if [[ -n "${NET:-}" ]]; then
+    vnstat --add -i "$NET" >/dev/null 2>&1 || true
+fi
 print_success "Vnstat"
 }
 
@@ -1344,14 +1347,13 @@ function ins_openvpn(){
 clear
 print_install "Menginstall OpenVPN"
 #OpenVPN
-wget ${REPO}limit/openvpn &&  chmod +x openvpn && ./openvpn
-if [[ -x /etc/init.d/openvpn ]]; then
-    /etc/init.d/openvpn restart >/dev/null 2>&1 || true
-elif systemctl list-unit-files 2>/dev/null | grep -q '^openvpn\.service'; then
-    systemctl restart openvpn >/dev/null 2>&1 || true
-elif systemctl list-unit-files 2>/dev/null | grep -q '^openvpn-server@server\.service'; then
-    systemctl restart openvpn-server@server >/dev/null 2>&1 || true
-fi
+wget -q -O /root/openvpn "${REPO}limit/openvpn" && sed -i 's/\r$//' /root/openvpn && chmod +x /root/openvpn && bash /root/openvpn
+for ovpn_unit in openvpn-server@server-tcp openvpn-server@server-udp openvpn-server@server openvpn; do
+    if systemctl list-unit-files 2>/dev/null | grep -q "^${ovpn_unit}\.service"; then
+        systemctl enable --now "$ovpn_unit" >/dev/null 2>&1 || true
+        systemctl restart "$ovpn_unit" >/dev/null 2>&1 || true
+    fi
+done
 print_success "OpenVPN"
 }
 
@@ -1363,15 +1365,16 @@ apt install rclone -y
 printf "q\n" | rclone config
 wget -O /root/.config/rclone/rclone.conf "${REPO}limit/rclone.conf"
 #Install Wondershaper
-cd /bin
-git clone  https://github.com/magnific0/wondershaper.git
-cd wondershaper
-sudo make install
-cd
-rm -rf wondershaper
+WS_TMP="$(mktemp -d /tmp/wondershaper.XXXXXX)"
+if git clone --depth 1 https://github.com/magnific0/wondershaper.git "$WS_TMP" >/dev/null 2>&1; then
+    (cd "$WS_TMP" && sudo make install >/dev/null 2>&1 || true)
+fi
+rm -rf "$WS_TMP"
+cd /root
 echo > /home/limit
 apt install msmtp-mta ca-certificates bsd-mailx -y
-cat<<EOF>>/etc/msmtprc
+if [[ ! -s /etc/msmtprc ]]; then
+cat >/etc/msmtprc <<'EOF'
 defaults
 tls on
 tls_starttls on
@@ -1381,13 +1384,14 @@ account default
 host smtp.gmail.com
 port 587
 auth on
-user oceantestdigital@gmail.com
-from oceantestdigital@gmail.com
-password jokerman77 
+user your-email@example.com
+from your-email@example.com
+password CHANGE_ME_APP_PASSWORD
 logfile ~/.msmtp.log
 EOF
-chown -R www-data:www-data /etc/msmtprc
-wget -q -O /etc/ipserver "${REPO}limit/ipserver" && bash /etc/ipserver
+chmod 600 /etc/msmtprc
+fi
+wget -q -O /etc/ipserver "${REPO}limit/ipserver" && sed -i 's/\r$//' /etc/ipserver && bash /etc/ipserver
 print_success "Backup Server"
 }
 
@@ -1395,36 +1399,39 @@ clear
 function ins_swab(){
 clear
 print_install "Memasang Swap 1 G"
-gotop_latest="$(curl -s https://api.github.com/repos/xxxserxxx/gotop/releases | grep tag_name | sed -E 's/.*"v(.*)".*/\1/' | head -n 1)"
+    gotop_latest="$(curl -fsSL --max-time 15 https://api.github.com/repos/xxxserxxx/gotop/releases/latest 2>/dev/null | grep -m1 '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/' || true)"
     SYS_ARCH=$(uname -m)
     if [[ "$SYS_ARCH" == "aarch64" ]]; then
         GOTOP_ARCH="arm64"
     else
         GOTOP_ARCH="amd64"
     fi
-    gotop_link="https://github.com/xxxserxxx/gotop/releases/download/v${gotop_latest}/gotop_v${gotop_latest}_linux_${GOTOP_ARCH}.deb"
-    curl -sL "$gotop_link" -o /tmp/gotop.deb
-    dpkg -i /tmp/gotop.deb >/dev/null 2>&1
-    
-        # > Buat swap sebesar 1G
-    dd if=/dev/zero of=/swapfile bs=1024 count=1048576
-    mkswap /swapfile
-    chown root:root /swapfile
-    chmod 0600 /swapfile >/dev/null 2>&1
-    swapon /swapfile >/dev/null 2>&1
-    sed -i '$ i\/swapfile      swap swap   defaults    0 0' /etc/fstab
-
-    # > Singkronisasi jam
-    chronyd -q 'server 0.id.pool.ntp.org iburst'
-    chronyc sourcestats -v
-    chronyc tracking -v
-    
-    SYS_ARCH=$(uname -m)
-    if [[ "$SYS_ARCH" == "aarch64" ]]; then
-        wget -q "${REPO}limit/bbr-arm.sh" -O bbr.sh && chmod +x bbr.sh && ./bbr.sh
-    else
-        wget ${REPO}limit/bbr.sh && chmod +x bbr.sh && ./bbr.sh
+    if [[ -n "$gotop_latest" ]]; then
+        gotop_link="https://github.com/xxxserxxx/gotop/releases/download/v${gotop_latest}/gotop_v${gotop_latest}_linux_${GOTOP_ARCH}.deb"
+        if curl -fsSL --max-time 30 "$gotop_link" -o /tmp/gotop.deb && dpkg-deb -I /tmp/gotop.deb >/dev/null 2>&1; then
+            dpkg -i /tmp/gotop.deb >/dev/null 2>&1 || true
+        fi
+        rm -f /tmp/gotop.deb
     fi
+    
+    # > Buat swap sebesar 1G (idempoten, aman bila /swapfile sudah ada)
+    if [[ ! -f /swapfile ]]; then
+        dd if=/dev/zero of=/swapfile bs=1024 count=1048576
+        mkswap /swapfile
+        chown root:root /swapfile
+        chmod 0600 /swapfile >/dev/null 2>&1
+    fi
+    swapon /swapfile >/dev/null 2>&1 || true
+    grep -q '^/swapfile[[:space:]]' /etc/fstab || echo '/swapfile      swap swap   defaults    0 0' >> /etc/fstab
+
+    # > Sinkronisasi jam via chrony aktif
+    systemctl restart chrony >/dev/null 2>&1 || systemctl restart chronyd >/dev/null 2>&1 || true
+    chronyc makestep >/dev/null 2>&1 || true
+    chronyc tracking -v >/dev/null 2>&1 || true
+    
+    # > Aktifkan TCP BBR menggunakan script transparan lintas-arsitektur (x86_64 & ARM64)
+    wget -q "${REPO}limit/bbr-arm.sh" -O /tmp/bbr.sh && sed -i 's/\r$//' /tmp/bbr.sh && chmod +x /tmp/bbr.sh && bash /tmp/bbr.sh || true
+    rm -f /tmp/bbr.sh
 print_success "Swap 1 G"
 }
 
@@ -1450,12 +1457,13 @@ else
 fi
 
 clear
-# banner
+# Ganti Banner (unduh dulu lalu ganti directive Banner agar tidak tertutup 'Banner /etc/issue.net')
+wget -q -O /etc/kyt.txt "${REPO}limit/issue.net" || touch /etc/kyt.txt
+sed -i 's/\r$//' /etc/kyt.txt 2>/dev/null || true
+sed -i '/^[#[:space:]]*Banner[[:space:]]/d' /etc/ssh/sshd_config 2>/dev/null || true
 echo "Banner /etc/kyt.txt" >>/etc/ssh/sshd_config
-sed -i 's@DROPBEAR_BANNER=""@DROPBEAR_BANNER="/etc/kyt.txt"@g' /etc/default/dropbear
-
-# Ganti Banner
-wget -O /etc/kyt.txt "${REPO}limit/issue.net"
+sed -i 's|^DROPBEAR_BANNER=.*|DROPBEAR_BANNER="/etc/kyt.txt"|g' /etc/default/dropbear 2>/dev/null || true
+grep -q '^DROPBEAR_BANNER=' /etc/default/dropbear 2>/dev/null || echo 'DROPBEAR_BANNER="/etc/kyt.txt"' >> /etc/default/dropbear
 print_success "Fail2ban"
 }
 
@@ -1472,7 +1480,8 @@ print_install "Menginstall ePro WebSocket Proxy"
     wget -O /etc/whoiamluna/ws.py "${REPO}limit/ws.py" >/dev/null 2>&1
     wget -O /usr/bin/tun.conf "${REPO}limit/tun.conf" >/dev/null 2>&1
     wget -O /etc/systemd/system/ws.service "${REPO}limit/ws.service" >/dev/null 2>&1
-    chmod +x /etc/systemd/system/ws.service
+    sed -i 's/\r$//' /etc/whoiamluna/ws.py /usr/bin/tun.conf /etc/systemd/system/ws.service 2>/dev/null || true
+    chmod 644 /etc/systemd/system/ws.service
     chmod 755 /etc/whoiamluna/ws.py >/dev/null 2>&1 || true
     rm -f /usr/bin/ws.py >/dev/null 2>&1 || true
     chmod 644 /usr/bin/tun.conf
@@ -1481,29 +1490,28 @@ systemctl stop ws
 systemctl enable ws
 systemctl start ws
 systemctl restart ws
-wget -q -O /usr/local/share/xray/geosite.dat "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" >/dev/null 2>&1
-wget -q -O /usr/local/share/xray/geoip.dat "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" >/dev/null 2>&1
-# Install ftvpn (HAProxy) — use APT on ARM, download binary on x86_64
-if [[ "$SYS_ARCH" == "aarch64" ]]; then
-    apt-get install -y haproxy >/dev/null 2>&1 || true
+mkdir -p /usr/local/share/xray
+if [[ ! -s /usr/local/share/xray/geosite.dat ]]; then
+    curl -fsSL --max-time 60 -o /tmp/geosite.dat.tmp "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" >/dev/null 2>&1 && [[ -s /tmp/geosite.dat.tmp ]] && install -m 0644 /tmp/geosite.dat.tmp /usr/local/share/xray/geosite.dat || true
+    rm -f /tmp/geosite.dat.tmp
+fi
+if [[ ! -s /usr/local/share/xray/geoip.dat ]]; then
+    curl -fsSL --max-time 60 -o /tmp/geoip.dat.tmp "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" >/dev/null 2>&1 && [[ -s /tmp/geoip.dat.tmp ]] && install -m 0644 /tmp/geoip.dat.tmp /usr/local/share/xray/geoip.dat || true
+    rm -f /tmp/geoip.dat.tmp
+fi
+# Gunakan HAProxy resmi dari APT untuk /usr/sbin/ftvpn (lintas x86_64 & ARM64)
+if command -v /usr/sbin/haproxy >/dev/null 2>&1; then
     ln -sf /usr/sbin/haproxy /usr/sbin/ftvpn
 else
-    wget -O /usr/sbin/ftvpn "${REPO}limit/ftvpn" >/dev/null 2>&1
+    apt-get install -y haproxy >/dev/null 2>&1 || true
+    ln -sf /usr/sbin/haproxy /usr/sbin/ftvpn
 fi
-chmod +x /usr/sbin/ftvpn
-iptables -A FORWARD -m string --string "get_peers" --algo bm -j DROP
-iptables -A FORWARD -m string --string "announce_peer" --algo bm -j DROP
-iptables -A FORWARD -m string --string "find_node" --algo bm -j DROP
-iptables -A FORWARD -m string --algo bm --string "BitTorrent" -j DROP
-iptables -A FORWARD -m string --algo bm --string "BitTorrent protocol" -j DROP
-iptables -A FORWARD -m string --algo bm --string "peer_id=" -j DROP
-iptables -A FORWARD -m string --algo bm --string ".torrent" -j DROP
-iptables -A FORWARD -m string --algo bm --string "announce.php?passkey=" -j DROP
-iptables -A FORWARD -m string --algo bm --string "torrent" -j DROP
-iptables -A FORWARD -m string --algo bm --string "announce" -j DROP
-iptables -A FORWARD -m string --algo bm --string "info_hash" -j DROP
+for bt_str in "get_peers" "announce_peer" "find_node" "BitTorrent" "BitTorrent protocol" "peer_id=" ".torrent" "announce.php?passkey=" "torrent" "announce" "info_hash"; do
+    iptables -C FORWARD -m string --algo bm --string "$bt_str" -j DROP >/dev/null 2>&1 || \
+        iptables -A FORWARD -m string --algo bm --string "$bt_str" -j DROP >/dev/null 2>&1 || true
+done
 iptables-save > /etc/iptables.up.rules
-iptables-restore -t < /etc/iptables.up.rules
+iptables-restore -t < /etc/iptables.up.rules >/dev/null 2>&1 || true
 if command -v netfilter-persistent >/dev/null 2>&1; then
     netfilter-persistent save >/dev/null 2>&1 || true
     netfilter-persistent reload >/dev/null 2>&1 || true
@@ -1522,13 +1530,12 @@ print_install "Restarting  All Packet"
 validate_nginx_config
 ensure_dropbear_port_override
 if [[ -x /etc/init.d/nginx ]]; then /etc/init.d/nginx restart >/dev/null 2>&1 || true; else systemctl restart nginx >/dev/null 2>&1 || true; fi
-if [[ -x /etc/init.d/openvpn ]]; then
-    /etc/init.d/openvpn restart >/dev/null 2>&1 || true
-elif systemctl list-unit-files 2>/dev/null | grep -q '^openvpn\.service'; then
-    systemctl restart openvpn >/dev/null 2>&1 || true
-elif systemctl list-unit-files 2>/dev/null | grep -q '^openvpn-server@server\.service'; then
-    systemctl restart openvpn-server@server >/dev/null 2>&1 || true
-fi
+for ovpn_unit in openvpn-server@server-tcp openvpn-server@server-udp openvpn-server@server openvpn; do
+    if systemctl list-unit-files 2>/dev/null | grep -q "^${ovpn_unit}\.service"; then
+        systemctl enable --now "$ovpn_unit" >/dev/null 2>&1 || true
+        systemctl restart "$ovpn_unit" >/dev/null 2>&1 || true
+    fi
+done
 if [[ -x /etc/init.d/ssh ]]; then /etc/init.d/ssh restart >/dev/null 2>&1 || true; else systemctl restart ssh >/dev/null 2>&1 || true; fi
 if [[ -x /etc/init.d/dropbear ]]; then /etc/init.d/dropbear restart >/dev/null 2>&1 || true; else systemctl restart dropbear >/dev/null 2>&1 || true; fi
 if systemctl list-unit-files 2>/dev/null | grep -q '^fail2ban\.service'; then
@@ -1588,6 +1595,10 @@ function menu(){
 
     mkdir -p /usr/local/sbin
     cp -rf "${menu_src}/." /usr/local/sbin/
+    for f in /usr/local/sbin/*; do
+        [ -f "$f" ] || continue
+        sed -i 's/\r$//' "$f" 2>/dev/null || true
+    done
     chmod +x /usr/local/sbin/*
     rm -rf /tmp/panelxray-assets
 }
@@ -1595,7 +1606,7 @@ function menu(){
 # // Membaut Default Menu 
 function profile(){
 clear
-    cat >/root/.profile <<EOF
+    cat >/root/.profile <<'EOF'
 # ~/.profile: executed by Bourne-compatible login shells.
 if [ "$BASH" ]; then
     if [ -f ~/.bashrc ]; then
@@ -1603,7 +1614,9 @@ if [ "$BASH" ]; then
     fi
 fi
 mesg n || true
-menu
+if [ -t 0 ] && [ -t 1 ] && command -v menu >/dev/null 2>&1; then
+    menu
+fi
 EOF
 
 cat >/etc/cron.d/xp_all <<-END
@@ -1616,14 +1629,51 @@ cat >/etc/cron.d/xp_all <<-END
 		PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 		*/10 * * * * root /usr/local/sbin/clearlog
 		END
+	cat >/etc/cron.d/vpn-quota <<-END
+		SHELL=/bin/sh
+		PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+		*/3 * * * * root /usr/local/sbin/vpn-quota-sync >/dev/null 2>&1
+		END
+	cat >/etc/cron.d/vpn-ssh-traffic <<-END
+		SHELL=/bin/sh
+		PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+		*/5 * * * * root /usr/local/sbin/vpn-ssh-traffic-sync >/dev/null 2>&1
+		END
+    chmod 644 /etc/cron.d/xp_all /etc/cron.d/logclean /etc/cron.d/vpn-quota /etc/cron.d/vpn-ssh-traffic 2>/dev/null || true
+    if [[ ! -f /etc/default/limit-ip ]]; then
+        cat >/etc/default/limit-ip <<'EOF'
+# Konfigurasi opsional daemon limit-ip (vmip/vlip/trip/ssip/sship)
+# Ubah LIMIT_DUALSTACK_GRACE=1 bila ingin memberi kelonggaran APN dual-stack IPv4+IPv6 pada 1 perangkat.
+LIMIT_DUALSTACK_GRACE=0
+LIMIT_REQUIRED_STRIKES=4
+LIMIT_CONCURRENCY_GAP_SECONDS=12
+EOF
+        chmod 644 /etc/default/limit-ip
+    fi
+    if [[ -x /usr/local/sbin/vpn-ssh-traffic-sync ]]; then
+        /usr/local/sbin/vpn-ssh-traffic-sync >/dev/null 2>&1 || true
+    fi
     chmod 644 /root/.profile
 
     # Do not enable hidden reboot scheduler by default.
     rm -f /etc/cron.d/daily_reboot
 
-    echo "*/1 * * * * root echo -n > /var/log/nginx/access.log" >/etc/cron.d/log.nginx
-    echo "*/1 * * * * root echo -n > /var/log/xray/access.log" >>/etc/cron.d/log.xray
-    service cron restart
+    # Do not truncate xray/access.log every minute (would break limit-ip strike tracking!)
+    rm -f /etc/cron.d/log.xray /etc/cron.d/log.nginx
+    cat >/etc/logrotate.d/panelxray <<'LOGROTATE'
+/var/log/xray/access.log /var/log/xray/error.log /var/log/nginx/access.log {
+    daily
+    maxsize 50M
+    rotate 3
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}
+LOGROTATE
+    chmod 644 /etc/logrotate.d/panelxray
+    service cron restart || systemctl restart cron || true
     cat >/home/daily_reboot <<-END
 		0
 	END
@@ -1643,24 +1693,20 @@ SysVStartPriority=99
 WantedBy=multi-user.target
 EOF
 
-echo "/bin/false" >>/etc/shells
-echo "/usr/sbin/nologin" >>/etc/shells
-cat >/etc/rc.local <<EOF
+grep -qxF '/bin/false' /etc/shells || echo '/bin/false' >>/etc/shells
+grep -qxF '/usr/sbin/nologin' /etc/shells || echo '/usr/sbin/nologin' >>/etc/shells
+cat >/etc/rc.local <<'EOF'
 #!/bin/sh -e
 # rc.local
-# By default this script does nothing.
 rm -f /etc/cron.d/daily_reboot /etc/cron.d/reboot_otomatis
 for p in 22 2222 2223 143 109; do
-iptables -C INPUT -p tcp --dport "\${p}" -j ACCEPT >/dev/null 2>&1 || iptables -I INPUT -p tcp --dport "\${p}" -j ACCEPT
+iptables -C INPUT -p tcp --dport "${p}" -j ACCEPT >/dev/null 2>&1 || iptables -I INPUT -p tcp --dport "${p}" -j ACCEPT
 done
-iptables -I INPUT -p udp --dport 5300 -j ACCEPT
-iptables -t nat -I PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300
+iptables -C INPUT -p udp --dport 5300 -j ACCEPT >/dev/null 2>&1 || iptables -I INPUT -p udp --dport 5300 -j ACCEPT
+iptables -t nat -C PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300 >/dev/null 2>&1 || iptables -t nat -I PREROUTING -p udp --dport 53 -j REDIRECT --to-ports 5300
 if systemctl list-unit-files 2>/dev/null | grep -q '^netfilter-persistent\.service'; then
-systemctl restart netfilter-persistent
+systemctl restart netfilter-persistent >/dev/null 2>&1 || true
 fi
-for p in 22 2222 2223 143 109; do
-iptables -C INPUT -p tcp --dport "\${p}" -j ACCEPT >/dev/null 2>&1 || iptables -I INPUT -p tcp --dport "\${p}" -j ACCEPT
-done
 exit 0
 EOF
 
@@ -1684,17 +1730,24 @@ mkdir -p /etc/iptables
 iptables-save >/etc/iptables/rules.v4 2>/dev/null || true
 fi
 
-for unit in ssh sshd dropbear ws xray cron kyt nginx haproxy; do
-if systemctl list-unit-files 2>/dev/null | grep -q "^${unit}\.service"; then
+for unit in ssh sshd dropbear ws xray cron nginx haproxy vmip vlip trip ssip sship udp-mini-1 udp-mini-2 udp-mini-3 openvpn-server@server-tcp openvpn-server@server-udp; do
+if systemctl list-unit-files 2>/dev/null | grep -q "^${unit}\.service" || [[ -f "/etc/systemd/system/${unit}.service" ]] || [[ "${unit}" == openvpn-server@* && -f "/etc/openvpn/server/${unit#openvpn-server@}.conf" ]]; then
 systemctl reset-failed "${unit}" >/dev/null 2>&1 || true
 systemctl enable "${unit}" >/dev/null 2>&1 || true
 systemctl restart "${unit}" >/dev/null 2>&1 || true
 fi
 done
 
+if [[ -s /usr/bin/kyt/var.txt ]] && systemctl list-unit-files 2>/dev/null | grep -q '^kyt\.service'; then
+systemctl reset-failed kyt >/dev/null 2>&1 || true
+systemctl enable kyt >/dev/null 2>&1 || true
+systemctl restart kyt >/dev/null 2>&1 || true
+fi
+
+# Keep ssh.socket disabled so classic ssh.service owns port 22 cleanly
 if systemctl list-unit-files 2>/dev/null | grep -q '^ssh\.socket'; then
-systemctl enable ssh.socket >/dev/null 2>&1 || true
-systemctl restart ssh.socket >/dev/null 2>&1 || true
+systemctl stop ssh.socket >/dev/null 2>&1 || true
+systemctl disable ssh.socket >/dev/null 2>&1 || true
 fi
 
 exit 0
@@ -1752,15 +1805,22 @@ function verify_xray_health(){
 clear
 print_install "Verifikasi Layanan Xray"
 
+mkdir -p /var/log/xray /run/xray /usr/local/share/xray
+touch /var/log/xray/access.log /var/log/xray/error.log
+chown -R www-data:www-data /var/log/xray /run/xray 2>/dev/null || true
+chmod 755 /var/log/xray /run/xray /usr/local/share/xray 2>/dev/null || true
+chmod 644 /var/log/xray/access.log /var/log/xray/error.log 2>/dev/null || true
+
 if [[ ! -f /etc/systemd/system/xray.service ]] || ! grep -q '^\[Unit\]' /etc/systemd/system/xray.service 2>/dev/null; then
 cat >/etc/systemd/system/xray.service <<EOF
 [Unit]
 Description=Xray Service
-Documentation=https://github.com
+Documentation=https://github.com/XTLS/Xray-core
 After=network.target nss-lookup.target
 
 [Service]
 User=www-data
+Environment=XRAY_LOCATION_ASSET=/usr/local/share/xray
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
@@ -1777,7 +1837,7 @@ systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
 if command -v /usr/local/bin/xray >/dev/null 2>&1; then
-    /usr/local/bin/xray run -test -config /etc/xray/config.json >/tmp/xray-test.log 2>&1 || {
+    XRAY_LOCATION_ASSET=/usr/local/share/xray /usr/local/bin/xray run -test -config /etc/xray/config.json >/tmp/xray-test.log 2>&1 || {
         print_error "Konfigurasi Xray tidak valid. Cek /tmp/xray-test.log"
         return 1
     }
@@ -1797,6 +1857,11 @@ print_success "Verifikasi Xray"
 # Fingsi Install Script
 function instal(){
 clear
+    if declare -F password_default >/dev/null 2>&1; then
+        INSTALL_TOTAL_STEPS=26
+    else
+        INSTALL_TOTAL_STEPS=25
+    fi
     run_install_step "Preflight Check" preflight_check
     run_install_step "Setup Dasar Sistem" first_setup
     run_install_step "Install Nginx" nginx_install
@@ -1825,7 +1890,7 @@ clear
     run_install_step "Enable Service" enable_services
     run_install_step "Verifikasi Xray" verify_xray_health
     run_install_step "Kirim Notifikasi" restart_system
-    echo -e "${GREEN}Progress instalasi: 100% selesai.${NC}"
+    echo -e "${green}Progress instalasi: 100% selesai.${NC}"
 }
 instal
 echo ""
@@ -1838,9 +1903,7 @@ rm -rf /root/README.md
 if [[ -s /etc/xray/domain ]]; then
     cp -f /etc/xray/domain /root/domain 2>/dev/null || true
 fi
-#sudo hostnamectl set-hostname $user
 secs_to_human "$(($(date +%s) - ${start}))"
-sudo hostnamectl set-hostname $username
 echo -e "${green} Script Successfull Installed"
 echo ""
 read -p "$( echo -e "Press ${YELLOW}[ ${NC}${YELLOW}Enter${NC} ${YELLOW}]${NC} For Reboot") "
