@@ -765,6 +765,9 @@ rm -rf /etc/vmess/.vmess.db
     touch /etc/xray/domain
     touch /var/log/xray/access.log
     touch /var/log/xray/error.log
+    chown -R www-data:www-data /var/log/xray 2>/dev/null || true
+    chmod 755 /var/log/xray 2>/dev/null || true
+    chmod 644 /var/log/xray/access.log /var/log/xray/error.log 2>/dev/null || true
     touch /etc/vmess/.vmess.db
     touch /etc/vless/.vless.db
     touch /etc/trojan/.trojan.db
@@ -786,9 +789,45 @@ clear
     domainSock_dir="/run/xray";! [ -d $domainSock_dir ] && mkdir  $domainSock_dir
     chown www-data.www-data $domainSock_dir
     
-    # / / Ambil Xray Core Version Terbaru
-latest_version="$(curl -s https://api.github.com/repos/XTLS/Xray-core/releases | grep tag_name | sed -E 's/.*"v(.*)".*/\1/' | head -n 1)"
-bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install -u www-data --version $latest_version
+    # / / Ambil Xray Core Version Terbaru (tahan rate-limit GitHub API + fallback direct release zip)
+    mkdir -p /var/log/xray /run/xray /usr/local/share/xray
+    touch /var/log/xray/access.log /var/log/xray/error.log
+    chown -R www-data:www-data /var/log/xray /run/xray 2>/dev/null || true
+    chmod 755 /var/log/xray 2>/dev/null || true
+    chmod 644 /var/log/xray/access.log /var/log/xray/error.log 2>/dev/null || true
+
+    latest_version="$(curl -fsSL --max-time 15 https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null | grep -m1 '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/' || true)"
+    if [[ -n "$latest_version" ]]; then
+        bash -c "$(curl -fsSL --max-time 30 https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install -u www-data --version "$latest_version" || true
+    else
+        bash -c "$(curl -fsSL --max-time 30 https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install -u www-data || true
+    fi
+
+    if [[ ! -x /usr/local/bin/xray ]]; then
+        XARCH="64"
+        case "$(uname -m)" in
+            aarch64|arm64) XARCH="arm64-v8a" ;;
+            armv7l) XARCH="arm32-v7a" ;;
+        esac
+        XRAY_TMP="$(mktemp -d /tmp/xray-dl.XXXXXX)"
+        if curl -fsSL --max-time 120 -o "${XRAY_TMP}/xray.zip" "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-${XARCH}.zip"; then
+            unzip -oq "${XRAY_TMP}/xray.zip" -d "${XRAY_TMP}/out" || true
+            if [[ -f "${XRAY_TMP}/out/xray" ]]; then
+                install -m 0755 "${XRAY_TMP}/out/xray" /usr/local/bin/xray
+            fi
+            [[ -s "${XRAY_TMP}/out/geosite.dat" ]] && cp -f "${XRAY_TMP}/out/geosite.dat" /usr/local/share/xray/geosite.dat
+            [[ -s "${XRAY_TMP}/out/geoip.dat" ]] && cp -f "${XRAY_TMP}/out/geoip.dat" /usr/local/share/xray/geoip.dat
+        fi
+        rm -rf "$XRAY_TMP"
+    fi
+
+    if [[ ! -s /usr/local/share/xray/geosite.dat ]]; then
+        curl -fsSL --max-time 60 -o /tmp/geosite.dat.tmp "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" && [[ -s /tmp/geosite.dat.tmp ]] && mv -f /tmp/geosite.dat.tmp /usr/local/share/xray/geosite.dat || rm -f /tmp/geosite.dat.tmp
+    fi
+    if [[ ! -s /usr/local/share/xray/geoip.dat ]]; then
+        curl -fsSL --max-time 60 -o /tmp/geoip.dat.tmp "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" && [[ -s /tmp/geoip.dat.tmp ]] && mv -f /tmp/geoip.dat.tmp /usr/local/share/xray/geoip.dat || rm -f /tmp/geoip.dat.tmp
+    fi
+    chown -R www-data:www-data /var/log/xray /run/xray 2>/dev/null || true
  
     # // Ambil Config Server
     wget -O /etc/xray/config.json "${REPO}limit/config.json" >/dev/null 2>&1
