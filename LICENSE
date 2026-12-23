@@ -1,0 +1,31 @@
+Copyright (c) 2025-2026 M Dzulfikri Alifajri (belajaridn.id)
+All Rights Reserved.
+
+PROPRIETARY SOFTWARE LICENSE — NO OPEN-SOURCE LICENSE GRANTED
+
+This repository contains proprietary commercial software ("PanelXray"),
+including installation loaders, encrypted release archives (*.tar.gz.enc),
+management scripts, the Laravel WebPanel (webpanel-mvc), and accompanying
+daemons/agents.
+
+1. Ownership
+   All title, intellectual property rights, and copyrights in and to
+   PanelXray remain exclusively with M Dzulfikri Alifajri (belajaridn.id).
+
+2. Restrictions
+   Without prior written authorization or a valid commercial license issued
+   through https://belajaridn.id, you may NOT:
+   - Copy, reproduce, redistribute, mirror, or resell any part of this
+     software, in plaintext or encrypted form;
+   - Modify, decompile, reverse-engineer, bypass, or tamper with license
+     verification, ECDSA signatures, integrity manifests, or decryption keys;
+   - Host unauthorized forks, clones, or derivative distributions on GitHub
+     or any other platform.
+
+3. Enforcement
+   Unauthorized reproduction, modification, distribution, or commercial use
+   constitutes copyright infringement and will be subject to DMCA takedown
+   notices and legal enforcement.
+
+For official commercial licensing and inquiries, visit:
+https://belajaridn.id
